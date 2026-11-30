@@ -60,10 +60,9 @@ public interface Token {
     int BLOCK_END = 0xB00;
 
     /**
-     * A declared symbol and a reference to a symbol, as identified by source analysis.
+     * A symbol declaration identified by source analysis.
      */
     int SYMBOL_DEFINITION = 0xC00;
-    int SYMBOL_REFERENCE = 0xD00;
     /**
      * A token naming another source file.
      */
@@ -81,20 +80,6 @@ public interface Token {
      */
     default String getSymbolName() {
         return null;
-    }
-
-    /**
-     * Lexical scope identity. Empty denotes the file/include-global scope; null means unknown.
-     */
-    default String getSymbolScope() {
-        return null;
-    }
-
-    /**
-     * Scope searched for the referenced declaration. Defaults to the token's lexical scope.
-     */
-    default String getReferenceScope() {
-        return getSymbolScope();
     }
 
     /**

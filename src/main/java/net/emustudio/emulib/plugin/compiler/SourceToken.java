@@ -5,23 +5,21 @@ package net.emustudio.emulib.plugin.compiler;
 import java.util.Objects;
 
 /**
- * Immutable lexical token with optional compiler-provided semantic editing metadata.
+ * Immutable lexical token with an optional declaration name or include path.
  */
 public final class SourceToken implements Token {
     private final int type, offset;
-    private final String text, name, scope, referenceScope, referencedFile;
+    private final String text, name, referencedFile;
 
-    public SourceToken(int type, int offset, String text, String name, String scope, String referenceScope) {
-        this(type, offset, text, name, scope, referenceScope, null);
+    public SourceToken(int type, int offset, String text) {
+        this(type, offset, text, null, null);
     }
 
-    public SourceToken(int type, int offset, String text, String name, String scope, String referenceScope, String referencedFile) {
+    public SourceToken(int type, int offset, String text, String name, String referencedFile) {
         this.type = type;
         this.offset = offset;
         this.text = Objects.requireNonNull(text);
         this.name = name;
-        this.scope = scope;
-        this.referenceScope = referenceScope;
         this.referencedFile = referencedFile;
     }
 
@@ -43,16 +41,6 @@ public final class SourceToken implements Token {
     @Override
     public String getSymbolName() {
         return name;
-    }
-
-    @Override
-    public String getSymbolScope() {
-        return scope;
-    }
-
-    @Override
-    public String getReferenceScope() {
-        return referenceScope;
     }
 
     @Override

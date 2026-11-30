@@ -24,15 +24,10 @@ public class EditingMetadataTest {
         assertEquals("first", snapshot.get(0).getText());
         assertNull(snapshot.get(0).getSymbolName());
         assertNull(lexer.getLineCommentStartAndEnd());
-        assertTrue(lexer.getExtractionKinds().isEmpty());
-        assertFalse(lexer.isValidSymbolName("name"));
-        assertThrows(UnsupportedOperationException.class, () -> lexer.extract("text", 0, 4, "name", "Macro"));
     }
-    @Test public void sourceTokensPreserveOptionalScopeAndIncludeMetadata() {
-        SourceToken token = new SourceToken(Token.INCLUDE_PATH, 12, "'other'", null, "scope", null, "other");
+    @Test public void sourceTokensPreserveIncludeMetadata() {
+        SourceToken token = new SourceToken(Token.INCLUDE_PATH, 12, "'other'", null, "other");
         assertEquals("other", token.getReferencedFile());
-        assertEquals("scope", token.getSymbolScope());
-        assertNull(token.getReferenceScope());
         assertEquals(12, token.getOffset());
     }
 }
