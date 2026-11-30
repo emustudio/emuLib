@@ -13,17 +13,26 @@ public class AbstractCPUStub extends AbstractCPU {
     int destroyed;
     int location;
     Thread executionThread;
+    private final AbstractCPUContext context = new AbstractCPUContext() {
+        @Override public int getInstructionLocation() { return location; }
+        @Override public boolean isPassedCyclesSupported() { return false; }
+    };
 
     public AbstractCPUStub(ApplicationApi applicationApi, PluginSettings settings) {
         super(44, applicationApi, settings);
     }
 
     @Override protected void destroyInternal() { destroyed++; }
-    @Override public RunState execute() { executionThread = Thread.currentThread(); return RunState.STATE_STOPPED_NORMAL; }
-    @Override public RunState step() { executionThread = Thread.currentThread(); return RunState.STATE_STOPPED_BREAK; }
-    @Override public void reset(int location) { this.location = location; }
+    @Override protected AbstractCPUContext cpuContext() { return context; }
+    @Override protected RunState executeInternal() { executionThread = Thread.currentThread(); return RunState.STATE_STOPPED_NORMAL; }
+    @Override protected RunState stepInternal() { executionThread = Thread.currentThread(); return RunState.STATE_STOPPED_BREAK; }
+    @Override protected void resetInternal(int location) { this.location = location; }
     @Override public JPanel getStatusPanel() { return null; }
-    @Override public boolean setInstructionLocation(int location) { this.location = location; return true; }
+    @Override protected boolean setInstructionLocationInternal(int location) {
+        if (location < 0) return false;
+        this.location = location;
+        return true;
+    }
     @Override public int getAddressSpaceSize() { return 256; }
     @Override public Decoder getDecoder() { return null; }
     @Override public void initialize() { }
