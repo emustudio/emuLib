@@ -127,6 +127,15 @@ public interface Plugin {
     }
 
     /**
+     * Get the plugin's user documentation URL. Defaults to {@link PluginRoot#documentationUrl()}.
+     *
+     * @return documentation URL, or an empty string if none is available
+     */
+    default String getDocumentationUrl() {
+        return getClass().getAnnotation(PluginRoot.class).documentationUrl();
+    }
+
+    /**
      * Get version of the plugin, read as {@code version} key from a {@code version.properties} resource bundle in the
      * plugin class's package. A missing bundle or key returns {@code "(unknown)"}.
      *
