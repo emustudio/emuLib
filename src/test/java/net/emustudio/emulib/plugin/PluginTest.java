@@ -2,6 +2,8 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin;
 
+import net.emustudio.emulib.plugin.annotations.PLUGIN_TYPE;
+import net.emustudio.emulib.plugin.annotations.PluginRoot;
 import net.emustudio.emulib.plugin.meta.SamplePlugin;
 import org.junit.Rule;
 import org.junit.Test;
@@ -17,8 +19,16 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotSame;
 
 public class PluginTest {
+    private static final String DOCUMENTATION_URL = "https://example.org/plugin-guide";
+
     @Rule
     public TemporaryFolder temporary = new TemporaryFolder();
+
+    @Test
+    public void testDocumentationUrlDefaultsToPluginRootMetadata() {
+        assertEquals(DOCUMENTATION_URL, new DocumentedPlugin().getDocumentationUrl());
+        assertEquals("", new UndocumentedPlugin().getDocumentationUrl());
+    }
 
     @Test
     public void testVersionAndCopyrightReadFromPackageBundle() {
@@ -83,5 +93,13 @@ public class PluginTest {
             assertEquals(version, plugin.getVersion());
             assertEquals(copyright, plugin.getCopyright());
         }
+    }
+
+    @PluginRoot(type = PLUGIN_TYPE.DEVICE, title = "Documented plugin", documentationUrl = DOCUMENTATION_URL)
+    private static final class DocumentedPlugin extends SamplePlugin {
+    }
+
+    @PluginRoot(type = PLUGIN_TYPE.DEVICE, title = "Undocumented plugin")
+    private static final class UndocumentedPlugin extends SamplePlugin {
     }
 }

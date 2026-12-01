@@ -33,6 +33,13 @@ public @interface PluginRoot {
     String description() default "";
 
     /**
+     * URL of the plugin's user documentation.
+     *
+     * @return documentation URL, or an empty string if none is available
+     */
+    String documentationUrl() default "";
+
+    /**
      * Type of the plugin.
      *
      * @return plugin type
