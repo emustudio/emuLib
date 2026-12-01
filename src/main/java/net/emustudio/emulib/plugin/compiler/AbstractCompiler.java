@@ -7,6 +7,8 @@ import net.emustudio.emulib.application.ApplicationApi;
 import net.emustudio.emulib.io.FileType;
 import net.emustudio.emulib.application.settings.PluginSettings;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
 import java.util.Set;
@@ -78,6 +80,13 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
     @Override
     public void removeCompilerListener(CompilerListener listener) {
         listeners.remove(listener);
+    }
+
+    /** Reads UTF-8 source and reports the exact text to the compilation listeners. */
+    protected final String readSource(Path path) throws IOException {
+        String text = Files.readString(path);
+        listeners.forEach(listener -> listener.onSourceRead(path, text));
+        return text;
     }
 
     protected void error(String message) {

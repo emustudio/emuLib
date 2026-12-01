@@ -7,6 +7,7 @@ import net.emustudio.emulib.io.FileType;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -48,6 +49,30 @@ public interface Compiler extends Plugin {
      * @return new lexer object
      */
     LexicalAnalyzer createLexer();
+
+    /**
+     * Finds include targets in the current editor text. Compilers resolve them against
+     * the source file using the same rules as during compilation.
+     */
+    default List<IncludeReference> findIncludes(Path sourceFile, String text) {
+        return List.of();
+    }
+
+    /** A resolved include and the half-open UTF-16 range of its filename in the editor text. */
+    final class IncludeReference {
+        public final int startOffset;
+        public final int endOffset;
+        public final Path target;
+
+        public IncludeReference(int startOffset, int endOffset, Path target) {
+            if (startOffset < 0 || endOffset <= startOffset) {
+                throw new IllegalArgumentException("Invalid include filename range");
+            }
+            this.startOffset = startOffset;
+            this.endOffset = endOffset;
+            this.target = Objects.requireNonNull(target);
+        }
+    }
 
     /**
      * Coordinate convention of this compiler's memory source-position annotations. Declaring a
