@@ -20,7 +20,7 @@ Packages under `net.emustudio.emulib` are public API by default. Packages named 
 
 ## Usage
 
-This repository currently builds version `12.1.0-SNAPSHOT`. For released builds, prefer a published version from Maven Central in consumer
+This repository currently builds version `12.2.0-SNAPSHOT`. For released builds, prefer a published version from Maven Central in consumer
 projects.
 
 For Maven:
@@ -29,14 +29,14 @@ For Maven:
 <dependency>
     <groupId>net.emustudio</groupId>
     <artifactId>emulib</artifactId>
-    <version>12.1.0-SNAPSHOT</version>
+    <version>12.2.0-SNAPSHOT</version>
 </dependency>
 ```
 
 For Gradle:
 
 ```groovy
-implementation 'net.emustudio:emulib:12.1.0-SNAPSHOT'
+implementation 'net.emustudio:emulib:12.2.0-SNAPSHOT'
 ```
 
 ## Compatibility
