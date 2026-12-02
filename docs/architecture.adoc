@@ -1,0 +1,434 @@
+= emuLib Architecture (C4 Model)
+:toc: left
+:toclevels: 3
+:sectnums:
+:sectnumlevels: 3
+:icons: font
+:source-highlighter: rouge
+:experimental:
+
+This document describes emuLib with the https://c4model.com/[C4 model] and
+defines its package boundaries. emuLib is one Java library used by two different
+consumer groups: the emuStudio main application and emuStudio plugins.
+
+== Architectural rules
+
+Packages under `net.emustudio.emulib` are public API by default. Packages named
+`internal` explicitly mark private API that must not be used by emuLib consumers,
+including plugins and the emuStudio application.
+
+The public API is divided by ownership and direction, not merely by technical
+topic:
+
+[cols="1,2,2",options="header"]
+|===
+| Namespace | Implemented or owned by | Used by
+
+| `plugin`
+| Plugins and emuLib
+| Plugins implement contracts and may reuse base classes; emuStudio loads and
+  drives plugin roots
+
+| `application`
+| emuStudio main application
+| Plugins call host services supplied through `ApplicationApi`
+
+| `net.emustudio.emulib`
+| emuLib
+| General-purpose types used by plugins, emuStudio, and other emuLib APIs
+
+| `io`, `ui`, `audio`, `recording`
+| emuLib
+| File-format, reusable Swing, audio playback, and recording APIs used where needed
+|===
+
+`plugin` and `application` are two sides of the same boundary. The
+former is the plugin SPI: plugins implement it and emuStudio calls it. The latter
+is the host API: emuStudio implements it and plugins call it. General-purpose,
+I/O, and UI types are public APIs without defining another lifecycle boundary.
+
+[NOTE]
+====
+The diagrams use https://github.com/plantuml-stdlib/C4-PlantUML[C4-PlantUML].
+Render the document with:
+
+[source,bash]
+----
+bash ./gradlew doc
+----
+====
+
+== Level 1 - System context
+
+emuLib sits at the compile-time and runtime boundary between the emuStudio main
+application and independently developed plugins. It is a library, not a runnable
+system.
+
+[plantuml,c4-l1-context,svg]
+....
+@startuml
+!include <C4/C4_Context>
+
+title System Context - emuLib
+
+Person(pluginDeveloper, "Plugin developer", "Builds CPU, memory, compiler, or device plugins")
+Person(appDeveloper, "emuStudio developer", "Builds the desktop host and runtime implementations")
+
+System(emulib, "emuLib", "Public boundary contracts plus reusable APIs")
+System_Ext(emustudio, "emuStudio main application", "Loads plugins and implements host services")
+System_Ext(plugins, "emuStudio plugins", "Implement emulation capabilities and exchange contexts")
+System_Ext(maven, "Maven Central", "Distributes net.emustudio:emulib")
+
+Rel(pluginDeveloper, emulib, "Uses plugin contracts and reusable implementations")
+Rel(appDeveloper, emulib, "Uses plugin SPI and implements application API")
+Rel(plugins, emulib, "Implement plugin; call application")
+Rel(emustudio, emulib, "Calls plugin; implements application")
+Rel(emustudio, plugins, "Loads, wires, and controls")
+Rel(plugins, plugins, "Communicate through typed contexts")
+Rel(maven, emulib, "Publishes")
+
+@enduml
+....
+
+=== Context responsibilities
+
+Plugin developers::
+Implement one plugin root type (`CPU`, `Memory`, `Compiler`, or `Device`), expose
+typed `Context` interfaces where needed, and optionally reuse base classes and
+helpers.
+
+emuStudio developers::
+Discover and instantiate plugin roots, implement `ApplicationApi`,
+`ContextPool`, settings, dialogs, GUI, and execution services, then drive
+the plugin lifecycle.
+
+emuLib::
+Defines the stable types crossing that boundary. It does not load plugins or
+provide the main application's service implementations.
+
+== Level 2 - Container
+
+emuLib is published as one `emulib.jar` (`net.emustudio:emulib`) targeting Java
+11 bytecode. It runs in the same JVM as the host application and loaded plugin
+JARs.
+
+[plantuml,c4-l2-container,svg]
+....
+@startuml
+!include <C4/C4_Container>
+
+title Container - emuStudio JVM
+
+System_Boundary(jvm, "emuStudio runtime JVM") {
+  Container(app, "emuStudio main application", "Java / Swing", "Host implementations, plugin loading, lifecycle, persistence")
+  Container(emulib, "emuLib", "Java library / emulib.jar", "Boundary contracts and reusable APIs")
+  Container(pluginJars, "Plugin JARs", "Java libraries", "CPU, memory, compiler, and device implementations")
+}
+
+Container_Ext(slf4j, "SLF4J API", "compileOnly", "Logging facade")
+Container_Ext(jcip, "JCIP annotations", "compileOnly", "Concurrency documentation")
+Container_Ext(antlr, "ANTLR runtime", "compileOnly", "Compiler-plugin parsing integration")
+Container_Ext(jcodec, "JCodec", "implementation", "Video encoding and recording")
+
+Rel(app, emulib, "Implements application; consumes plugin")
+Rel(pluginJars, emulib, "Implements and reuses plugin; consumes application")
+Rel(app, pluginJars, "Loads and controls")
+Rel(emulib, slf4j, "Uses")
+Rel(emulib, jcip, "Uses")
+Rel(emulib, antlr, "Uses from compiler-plugin integration")
+Rel(emulib, jcodec, "Encodes recordings")
+
+@enduml
+....
+
+=== Container constraints
+
+* emuLib remains one artifact; the separation is expressed through packages.
+* SLF4J, JCIP annotations, and ANTLR are `compileOnly`. The consuming runtime
+  supplies them when the corresponding feature is used.
+* JCodec is an implementation dependency used for media recording.
+* The main application and plugins share the same public emuLib types at runtime.
+
+== Level 3 - Components
+
+The package structure is the component model. Public components are located in
+`net.emustudio.emulib` or its domain and role subpackages. Packages named `internal`
+mark private API and must not be used by plugins or the emuStudio application.
+
+[plantuml,c4-l3-component,svg]
+....
+@startuml
+!include <C4/C4_Component>
+
+title Components - packages inside emulib.jar
+
+Container_Boundary(emulib, "emuLib") {
+  Boundary(publicApi, "Public API - net.emustudio.emulib") {
+    Component(pluginApi, "Plugin API", "plugin", "Plugin contracts, base classes, contexts, annotations, exchanged data, focused helpers")
+    Component(applicationApi, "Application API", "application", "Host facade, context registry, execution state, live annotations, settings, UI contracts")
+    Component(generalApi, "General API", "net.emustudio.emulib", "Bits, numbers, radix, locking, sleep, unchecked calls")
+    Component(uiApi, "UI API", "ui", "Shared constants and reusable Swing components")
+    Component(ioApi, "I/O API", "io", "File loading, Intel HEX and tape formats")
+    Component(audioApi, "Audio API", "audio", "PCM sinks and sample playback")
+    Component(recordingApi, "Recording API", "recording", "Video and audio recording")
+  }
+}
+
+System_Ext(app, "emuStudio main application", "Host")
+System_Ext(plugin, "Plugin", "Extension")
+
+Rel(app, pluginApi, "Discovers and calls")
+Rel(app, applicationApi, "Implements")
+Rel(plugin, pluginApi, "Implements contracts, exchanges contexts, may reuse implementations")
+Rel(plugin, applicationApi, "Calls")
+Rel(plugin, generalApi, "Uses as needed")
+Rel(plugin, uiApi, "Uses as needed")
+Rel(plugin, ioApi, "Uses as needed")
+Rel(app, generalApi, "Uses as needed")
+Rel(app, uiApi, "Uses as needed")
+Rel(app, ioApi, "Uses as needed")
+Rel(plugin, audioApi, "Uses as needed")
+Rel(app, recordingApi, "Uses as needed")
+Rel(pluginApi, applicationApi, "Uses injected host services")
+Rel(applicationApi, pluginApi, "Uses context and lifecycle types")
+Rel(pluginApi, generalApi, "Uses general-purpose types")
+Rel(applicationApi, generalApi, "Uses general-purpose types")
+Rel(uiApi, applicationApi, "Implements UI extension types")
+
+@enduml
+....
+
+=== Component catalogue
+
+[cols="1,2,3",options="header"]
+|===
+| Component | Packages | Main types
+
+| Plugin API
+| `plugin`, `plugin.cpu`, `plugin.memory`,
+  `plugin.compiler`, `plugin.compiler.antlr`, `plugin.device`, `plugin.debugger`, and
+  their annotation packages
+| `Plugin`, `Context`, `CPU`, `Memory`, `Compiler`, `Device`, their context
+  interfaces, abstract bases, frequency helpers, decoder/disassembler contracts,
+  compiler messages and parsing helpers, optional debugging contracts and presentation types
+
+| Application API
+| `application`, `application.annotations`, `application.settings`,
+  `application.ui`, `application.ui.debugger`
+| `ApplicationApi`, `ContextPool`, `MemoryAnnotations`,
+  `PluginSettings`, `Dialogs`, `GUI`, `DebuggerColumn`
+
+| UI API
+| `ui...`
+| `DialogBase`, `CachedComboBoxModel`, `Constants`
+
+| General API
+| `net.emustudio.emulib`
+| `Bits`, `Numbers`, `ReadWriteLockSupport`, `SleepUtils`, `Unchecked`
+
+| I/O API
+| `io`
+| `FileLoader`, `FileType`, `IntelHEX`, `TapeListener`
+
+| Audio and recording APIs
+| `audio`, `recording`
+| `AudioSink`, `SamplePlayer`, `RecordingSession`
+|===
+
+=== Allowed dependency direction
+
+[plantuml,c4-l3-dependencies,svg]
+....
+@startuml
+left to right direction
+
+package "Public API" {
+  [net.emustudio.emulib] as general
+  [plugin] as plugin
+  [application] as application
+  [io] as io
+  [ui] as ui
+}
+
+application --> plugin : context and lifecycle types
+plugin --> application : injected host services
+plugin --> general : general-purpose types
+application --> general : general-purpose types
+ui --> application : UI extension contracts
+@enduml
+....
+
+== Level 4 - Code
+
+=== Plugin side: implemented by plugins
+
+[plantuml,c4-l4-plugin,svg]
+....
+@startuml
+title Code - plugin API
+
+package "plugin" {
+  interface Plugin
+  interface CPU
+  interface Memory
+  interface Compiler
+  interface Device
+  interface Context
+
+  Plugin <|-- CPU
+  Plugin <|-- Memory
+  Plugin <|-- Compiler
+  Plugin <|-- Device
+
+  abstract class AbstractCPU
+  abstract class AbstractCompiler
+  abstract class AbstractPlugin
+
+  CPU <|.. AbstractCPU
+  Compiler <|.. AbstractCompiler
+  Plugin <|.. AbstractPlugin
+}
+
+note bottom
+  Plugin root constructor:
+  (long pluginId, ApplicationApi api, PluginSettings settings)
+end note
+@enduml
+....
+
+The main application discovers one root class per plugin and calls the `Plugin`
+lifecycle. Plugin implementations may implement the contracts directly or extend
+the optional abstract bases.
+
+=== Application side: implemented by emuStudio
+
+[plantuml,c4-l4-application,svg]
+....
+@startuml
+title Code - application API exposed to plugins
+
+interface ApplicationApi {
+  +getContextPool() : ContextPool
+  +getDialogs() : Dialogs
+  +getGUI() : GUI
+  +getAnnotations() : MemoryAnnotations
+  +getProgramLocation() : int
+  +setProgramLocation(int)
+}
+
+interface ContextPool
+interface PluginSettings
+interface Dialogs
+interface GUI
+class MemoryAnnotations
+
+ApplicationApi --> ContextPool
+ApplicationApi --> Dialogs
+ApplicationApi --> GUI
+ApplicationApi --> MemoryAnnotations
+
+note right of ApplicationApi
+  emuStudio implements these contracts.
+  Each plugin receives them through its constructor.
+end note
+@enduml
+....
+
+`CPUContext` exposes `getRunState()`, `getInstructionLocation()` and
+`getCpuFrequencyKhz()` directly. Views register a
+`CPUContext.CPUListener` with `runStateChanged` and `internalStateChanged`, then
+remove it when disposed. CPU plugins publish state changes internally; the
+context interface exposes no setters or notification methods. Plugin editors
+apply changes directly, including while the CPU runs. The host does not queue
+edits or coordinate them with CPU steps.
+
+=== Context exchange
+
+Contexts are the only plugin-to-plugin API. A plugin registers a context during
+construction; another plugin resolves it during `initialize()`. `ContextPool` is
+implemented by emuStudio but operates on plugin-owned context types.
+
+[plantuml,c4-l4-context,svg]
+....
+@startuml
+title Code - typed context exchange
+
+interface Context <<@PluginContext>>
+interface CPUContext
+interface "MemoryContext<CellType>" as MemoryContext
+interface "DeviceContext<DataType>" as DeviceContext
+interface ContextPool
+
+Context <|-- CPUContext
+Context <|-- MemoryContext
+Context <|-- DeviceContext
+ContextPool o--> "*" Context : registers and resolves
+
+note right of ContextPool
+  Registration key: context interface
+  Owner/permission key: plugin ID
+  Multiple implementations: 0-based index
+end note
+@enduml
+....
+
+=== Runtime sequence
+
+[plantuml,c4-l4-dynamic,svg]
+....
+@startuml
+title Dynamic - construction, initialization, and communication
+
+actor "emuStudio" as app
+participant "Memory plugin" as memory
+participant "CPU plugin" as cpu
+participant "ContextPool implementation" as pool
+
+app -> memory : new(pluginId, applicationApi, settings)
+memory -> pool : register(pluginId, MemoryContext)
+app -> cpu : new(pluginId, applicationApi, settings)
+cpu -> pool : register(pluginId, CPUContext)
+
+app -> memory : initialize()
+app -> cpu : initialize()
+cpu -> pool : getMemory(pluginId, type)
+pool --> cpu : MemoryContext
+
+app -> cpu : execute()
+cpu -> memory : read(address)
+memory --> cpu : cell value
+
+app -> cpu : destroy()
+app -> memory : destroy()
+@enduml
+....
+
+== Cross-cutting concerns
+
+API boundary::
+Packages are public API by default. Packages named `internal` explicitly mark
+private API that must not be used by emuLib consumers, including plugins and the
+emuStudio application.
+
+Concurrency::
+`Context` is documented as thread-safe. `AbstractCPU` serializes CPU execution
+and state transitions. `ReadWriteLockSupport` is a public utility for consumers
+that need guarded shared state.
+
+Headless operation::
+`ApplicationApi.UNAVAILABLE` and `PluginSettings.UNAVAILABLE` let plugin code run
+without a full emuStudio host where supported. GUI-related interfaces remain
+host-owned contracts.
+
+Extensibility::
+New inter-plugin capabilities should normally be expressed as typed context
+interfaces annotated with `@PluginContext`, avoiding direct plugin
+implementation dependencies.
+
+== References
+
+* Public packages: `src/main/java/net/emustudio/emulib/...`
+* Build: `build.gradle`, `settings.gradle`
+* Project overview: `README.md`
+* emuStudio developer guide: https://www.emustudio.net/documentation/developer/introduction/
+* C4 model: https://c4model.com/

@@ -1,103 +1,91 @@
-/*
- * This file is part of emuLib.
- *
- * Copyright (C) 2006-2023  Peter Jakubčo
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
+/* SPDX-FileCopyrightText: 2006-2026 Peter Jakubčo
+   SPDX-License-Identifier: GPL-3.0-or-later */
+
+import com.vanniktech.maven.publish.JavaLibrary
+import com.vanniktech.maven.publish.JavadocJar
+import com.vanniktech.maven.publish.SourcesJar
+import com.vanniktech.maven.publish.DeploymentValidation
 
 plugins {
-  id "java-library"
-  id "maven-publish"
-  id 'signing'
-  id("io.github.gradle-nexus.publish-plugin") version "1.1.0"
+  id 'java-library'
+  id "com.vanniktech.maven.publish" version "0.36.0"
+  id "org.asciidoctor.jvm.convert" version "4.0.4"
+}
+
+java {
+  sourceCompatibility = JavaVersion.VERSION_11
+  targetCompatibility = JavaVersion.VERSION_11
 }
 
 group 'net.emustudio'
-version '12.0.0'
+version '12.1.0'
+
+base {
+  archivesName = 'emulib'
+}
+
+ext.versions = [
+        slf4j: '2.0.17'
+]
 
 repositories {
   mavenCentral()
 }
 
 dependencies {
-  implementation 'org.slf4j:slf4j-api:2.0.5'
-  implementation 'net.jcip:jcip-annotations:1.0'
+  def compileOnlyWithTests = { String dependency ->
+    compileOnly dependency
+    testImplementation dependency
+  }
+
+  compileOnlyWithTests("org.slf4j:slf4j-api:${versions.slf4j}")
+  compileOnlyWithTests('net.jcip:jcip-annotations:1.0')
+  // provided by compiler plugins that use the plugins.compiler.antlr helpers
+  compileOnlyWithTests('org.antlr:antlr4-runtime:4.13.2')
+
+  implementation 'org.jcodec:jcodec:0.2.3'
+  implementation 'org.jcodec:jcodec-javase:0.2.3'
 
   testImplementation 'junit:junit:4.13.2'
-  testImplementation 'org.easymock:easymock:5.0.1'
+  testImplementation 'org.easymock:easymock:5.6.0'
 }
 
-java {
-  withJavadocJar()
-  withSourcesJar()
-}
+mavenPublishing {
+  coordinates("net.emustudio", "emulib", version)
+  configure(new JavaLibrary(
+          new JavadocJar.Javadoc(),
+          new SourcesJar.Sources()
+  ))
 
-nexusPublishing {
-  repositories {
-    sonatype()
-  }
+  signAllPublications()
+  publishToMavenCentral(true, DeploymentValidation.PUBLISHED)
 
-  // these are not strictly required. The default timeouts are set to 1 minute. But Sonatype can be really slow.
-  // If you get the error "java.net.SocketTimeoutException: timeout", these lines will help.
-  connectTimeout = Duration.ofMinutes(3)
-  clientTimeout = Duration.ofMinutes(3)
-}
-
-publishing {
-  publications {
-    mavenJava(MavenPublication) {
-      artifactId = 'emulib'
-      from components.java
-      pom {
-        name = 'emuLib'
-        description = 'Run-time library used by emuStudio and plugins'
-        url = 'https://github.com/emustudio/emuLib'
-        licenses {
-          license {
-            name = 'GNU General Public License, Version 3.0'
-            url = 'https://www.gnu.org/licenses/gpl-3.0.txt'
-          }
-        }
-        developers {
-          developer {
-            id = 'vbmacher'
-            name = 'Peter Jakubčo'
-            email = 'pjakubco@gmail.com'
-          }
-          developer {
-            id = 'sulir'
-            name = 'Matúš Sulír'
-            email = 'matus.sulir@gmail.com'
-          }
-        }
-        scm {
-          connection = 'scm:git:git@github.com:emustudio/emuLib.git'
-          developerConnection = 'scm:git:git@github.com:emustudio/emuLib.git'
-          url = 'https://github.com/emustudio/emuLib'
-        }
+  pom {
+    name = 'emuLib'
+    description = 'Run-time library used by emuStudio and plugins'
+    url = 'https://github.com/emustudio/emuLib'
+    licenses {
+      license {
+        name = 'GNU General Public License, Version 3.0'
+        url = 'https://www.gnu.org/licenses/gpl-3.0.txt'
       }
     }
-  }
-
-  repositories {
-    maven {
-      // configure publishing to a local directory for testing
-      name = "local"
-      def releasesRepoUrl = "$buildDir/repos/releases"
-      def snapshotsRepoUrl = "$buildDir/repos/snapshots"
-      url = version.endsWith("SNAPSHOT") ? snapshotsRepoUrl : releasesRepoUrl
+    developers {
+      developer {
+        id = 'vbmacher'
+        name = 'Peter Jakubčo'
+        email = 'pjakubco@gmail.com'
+      }
+      developer {
+        id = 'sulir'
+        name = 'Matúš Sulír'
+        email = 'matus.sulir@gmail.com'
+      }
+    }
+    scm {
+      connection = 'scm:git:git@github.com:emustudio/emuLib.git'
+      developerConnection = 'scm:git:git@github.com:emustudio/emuLib.git'
+      url = 'https://github.com/emustudio/emuLib'
     }
   }
 }
@@ -110,11 +98,49 @@ signing {
   def signingKey = findProperty("GPG_KEY") ?: System.getenv("GPG_KEY")
   def signingPassword = findProperty("GPG_PASSWORD") ?: System.getenv("GPG_PASSWORD")
   useInMemoryPgpKeys(signingKey, signingPassword)
-  sign publishing.publications.mavenJava
+}
+
+test {
+  systemProperty 'java.awt.headless', 'true'
+  testLogging {
+    events "passed", "skipped", "failed"
+  }
 }
 
 javadoc {
+  options.addStringOption('Xdoclint:all,-missing', '-quiet')
+  options.memberLevel = JavadocMemberLevel.PROTECTED
   if (JavaVersion.current().isJava9Compatible()) {
     options.addBooleanOption('html5', true)
   }
+}
+
+asciidoctorj {
+  modules {
+    diagram.use()
+  }
+}
+
+tasks.register('doc', org.asciidoctor.gradle.jvm.AsciidoctorTask) {
+  group = 'documentation'
+  description = 'Renders the AsciiDoc documents in docs/ to HTML into docs/output/'
+
+  sourceDir file('docs')
+  sources {
+    include '*.adoc'
+  }
+  outputDir file('docs/output')
+  baseDirFollowsSourceFile()
+
+  outputOptions {
+    backends = ['html5']
+    separateOutputDirs = false
+  }
+
+  attributes 'source-highlighter': 'rouge',
+          'toc': 'left',
+          'icons': 'font',
+          'sectanchors': '',
+          'idprefix': '',
+          'idseparator': '-'
 }
