@@ -7,6 +7,7 @@ emuLib is the shared runtime library used by [emuStudio](https://github.com/emus
 It provides the public plugin API, runtime services, UI helpers, and reusable utility classes used across the emuStudio ecosystem.
 
 `develop` is the default branch and the target for feature and fix pull requests. `main` tracks stable releases.
+GitHub protects both branches from deletion.
 
 ## What Is Included
 
