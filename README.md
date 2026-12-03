@@ -7,7 +7,6 @@ emuLib is the shared runtime library used by [emuStudio](https://github.com/emus
 It provides the public plugin API, runtime services, UI helpers, and reusable utility classes used across the emuStudio ecosystem.
 
 `develop` is the default branch and the target for feature and fix pull requests. `main` tracks stable releases.
-GitHub protects both branches from deletion.
 
 ## What Is Included
 
@@ -19,9 +18,6 @@ GitHub protects both branches from deletion.
 Packages under `net.emustudio.emulib` are public API by default. Packages named `internal` explicitly mark private API that must not be used by emuLib consumers, including plugins and the emuStudio application.
 
 ## Usage
-
-This repository currently builds version `12.2.0-SNAPSHOT`. For released builds, prefer a published version from Maven Central in consumer
-projects.
 
 For Maven:
 
@@ -39,12 +35,20 @@ For Gradle:
 implementation 'net.emustudio:emulib:12.2.0-SNAPSHOT'
 ```
 
-## Compatibility
+### Compatibility
 
 - The library itself targets Java 11 bytecode.
 - The Gradle wrapper in this repository is Gradle 9, which requires Java 17 or newer to run local builds.
-- Until version 9.0.0, emuLib used group `net.sf.emustudio` and artifactId `emuLib`.
-- From version 10.0.0 onward, it uses group `net.emustudio` and artifactId `emulib`.
+
+### Deployment
+
+When bundled manually, place the library in the `lib/` directory of the emuStudio installation.
+
+Example:
+
+```text
+emuStudio/lib/emulib.jar
+```
 
 ## Building Locally
 
@@ -116,31 +120,3 @@ At a high level:
   `CompileException`s. ANTLR-based compilers reuse `AntlrLexicalAnalyzer` and `ParserErrorListener`.
 - Plugins can communicate with the host application through `net.emustudio.emulib.application.ApplicationApi`.
 - Configuration is exposed through `net.emustudio.emulib.application.settings.PluginSettings`.
-
-## Deployment
-
-When bundled manually, place the library in the `lib/` directory of the emuStudio installation.
-
-Example:
-
-```text
-emuStudio/lib/emulib.jar
-```
-
-## Optional machine debugging
-
-CPU plugins may additionally implement `net.emustudio.emulib.plugin.debugger.Debugging`. Its small interface compiles
-machine-defined expressions and observes semantic execution steps. Plugin editors apply live changes directly,
-including while the CPU runs. `CPU` defines no universal registers or state schema.
-
-Plugins supply immutable `ValueView` and `StepView` presentation. The host owns rules, watches, history and bounded
-recording files; saved rows, search tags and navigation links work offline without loading a CPU plugin.
-Observation/formatting failures never pause emulation. Recording failures disable only the recorder and do not override
-the emulation result. Invalid expressions remain saved but inactive until corrected.
-
-`DebuggingSupport` shares observation mechanics; `ExpressionParser` shares optional syntax. Machine value names,
-inspection, guest accesses and edits remain inside plugins. The host does not queue edits or coordinate them with CPU steps.
-
-`CPUContext` exposes direct getters for run state, instruction location and measured frequency, plus `CPUListener`
-registration. CPU plugins emit run-state and
-internal-state notifications through their implementation; observers cannot publish or replace CPU state through the context API.
