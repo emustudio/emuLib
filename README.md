@@ -76,12 +76,10 @@ If Gradle fails with a JVM version error, point `JAVA_HOME` to a JDK 17+ install
   Live annotations shared through the host application
 - `net.emustudio.emulib`
   General-purpose bit, number, radix, locking, sleep, and unchecked-call utilities
-- `net.emustudio.emulib.io`
-  File-format and I/O APIs
+- `net.emustudio.emulib.io`, `net.emustudio.emulib.io.audio`, `net.emustudio.emulib.recording`
+  APIs for file formats, I/O, audio playback, and media recording
 - `net.emustudio.emulib.ui`
   Shared UI constants, icons, and reusable Swing components
-- `net.emustudio.emulib.audio`, `net.emustudio.emulib.recording`
-  Reusable audio playback and media recording APIs
 
 See the [C4 architecture documentation](docs/architecture.adoc) for ownership,
 dependency direction, and runtime interaction diagrams.
@@ -105,18 +103,3 @@ The table below groups helper methods by asymptotic cost.
 
 For full plugin development documentation, see the emuStudio developer guide:
 <https://www.emustudio.net/documentation/developer/introduction/>.
-
-At a high level:
-
-- A plugin is represented by a single root object implementing `net.emustudio.emulib.plugin.Plugin` or one of its
-  derived interfaces such as `CPU`, `Memory`, `Compiler`, or `Device`.
-- Plugins can expose contexts for inter-plugin communication by implementing interfaces derived from
-  `net.emustudio.emulib.plugin.Context`.
-- Plugins usually extend `AbstractPlugin` (or `AbstractCPU`, `AbstractCompiler`). Lifecycle methods are no-op defaults;
-  title and description come from `@PluginRoot`.
-- Plugins obtain contexts of other plugins via `ContextPool.get(...)`, or the type-checked
-  `getMemory(pluginID, Byte.class)` / `getDevice(pluginID, Byte.class)`.
-- Compilers implement `compile(Path input, Path output)`; `AbstractCompiler` drives the workflow and reports
-  `CompileException`s. ANTLR-based compilers reuse `AntlrLexicalAnalyzer` and `ParserErrorListener`.
-- Plugins can communicate with the host application through `net.emustudio.emulib.application.ApplicationApi`.
-- Configuration is exposed through `net.emustudio.emulib.application.settings.PluginSettings`.
