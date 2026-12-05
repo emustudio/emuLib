@@ -5,12 +5,9 @@ package net.emustudio.emulib.application.ui;
 import net.emustudio.emulib.io.FileType;
 
 import javax.annotation.concurrent.NotThreadSafe;
-import javax.swing.JDialog;
-import java.awt.Component;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
-import java.util.function.Consumer;
 
 /**
  * Dialogs used by emuStudio and plugins.
@@ -24,7 +21,7 @@ import java.util.function.Consumer;
 public interface Dialogs {
 
     enum Answer {
-        YES, NO, CANCEL, OK
+        YES, NO, CANCEL
     }
 
     void showError(String message, String title);
@@ -47,14 +44,6 @@ public interface Dialogs {
      * Dismissing the window or calling without a GUI returns {@link Answer#CANCEL}.
      */
     Answer ask(String message, String title, Answer... buttons);
-
-    /**
-     * Shows a modeless question and delivers its answer to the callback. An empty list uses Yes, No, Cancel.
-     * A null owner uses the current dialog parent. Dismissing the window delivers {@link Answer#CANCEL}.
-     * Without a GUI, delivers {@link Answer#CANCEL} and returns an empty result.
-     */
-    Optional<JDialog> ask(Component owner, Object message, String title, int messageType,
-                          Consumer<Answer> onAnswer, Answer... buttons);
 
     /**
      * @param message message
