@@ -2,8 +2,6 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.compiler;
 
-import net.emustudio.emulib.plugin.annotations.PluginRoot;
-import net.emustudio.emulib.plugin.annotations.PLUGIN_TYPE;
 import net.emustudio.emulib.application.ApplicationApi;
 import net.emustudio.emulib.io.FileType;
 import net.emustudio.emulib.application.settings.PluginSettings;
@@ -19,7 +17,6 @@ import static org.junit.Assert.assertEquals;
 
 public class AbstractCompilerTest {
 
-    @PluginRoot(type = PLUGIN_TYPE.COMPILER, title = "title")
     static class TestCompiler extends AbstractCompiler {
         Exception toThrow;
         Path output;
@@ -48,6 +45,11 @@ public class AbstractCompilerTest {
         @Override
         public List<FileType> getSourceFileTypes() {
             return List.of(new FileType("Assembler", "asm"));
+        }
+
+        @Override
+        public String getTitle() {
+            return "title";
         }
 
         @Override
