@@ -5,45 +5,45 @@ package net.emustudio.emulib.plugin.device;
 import net.emustudio.emulib.plugin.Context;
 
 /**
- * Device context of the device plugin. If the device supports more functionality, it can be extended. Device plugins
- * can have multiple device contexts. Plugins which need the specific device contexts should declare a dependency
- * on the device plugin.
+ * Addressed data exchange with a device. Each context defines its address space and the values it
+ * transfers. Addresses can represent I/O ports, registers, or positions in a device.
+ * A device may expose multiple contexts for separate address spaces.
  *
- * @param <DataType> Type of data which can be transferred from/to this device
+ * @param <R> type read from the device, or {@link Void} for a write-only device
+ * @param <W> type written to the device, or {@link Void} for a read-only device
  */
-@SuppressWarnings("unused")
-public interface DeviceContext<DataType> extends Context {
+public interface DeviceContext<R, W> extends Context {
 
     /**
-     * Read data from the device.
-     * <p>
-     * From the CPU point of view, this should be an implementation of
-     * the "IN" operation. The device should return one elementary unit
-     * (e.g. byte) of its input data. I/O operations
-     * are considered as events that occurred onto this device.
+     * Returns the exact read value class after type erasure.
      *
-     * @return elementary data read from device
-     * @throws RuntimeException if something goes wrong
+     * @return the read value class, or {@code Void.class} for a write-only endpoint
      */
-    DataType readData();
+    Class<? super R> getReadType();
 
     /**
-     * Writes/sends data to the device.
-     * <p>
-     * From the CPU point of view, this is what the "OUT" instruction should use. The device should accept one
-     * elementary unit (e.g. a byte) of the output data. I/O operations are considered as events that occurred
-     * within this device.
+     * Returns the exact write value class after type erasure.
      *
-     * @param value data to be written to the device
-     * @throws RuntimeException if something goes wrong
+     * @return the write value class, or {@code Void.class} for a read-only endpoint
      */
-    void writeData(DataType value);
+    Class<? super W> getWriteType();
 
     /**
-     * Get the type of transferred data.
+     * Reads one value at the given address. A read may change device state.
      *
-     * @return type of transferred data
+     * @param address address in this context's address space
+     * @return the result of the read
+     * @throws UnsupportedOperationException if this context is write-only
      */
-    Class<DataType> getDataType();
+    R readData(int address);
+
+    /**
+     * Writes one value at the given address.
+     *
+     * @param address address in this context's address space
+     * @param value the value to write
+     * @throws UnsupportedOperationException if this context is read-only
+     */
+    void writeData(int address, W value);
 }
 

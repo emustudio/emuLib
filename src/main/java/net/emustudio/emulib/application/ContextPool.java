@@ -19,7 +19,8 @@ public interface ContextPool {
      * Register plugin context.
      * <p>
      * Context interface is the "key" under which the context object is registered. Lookup is by exact interface, so
-     * memory and device contexts should be registered also under {@link MemoryContext} or {@link DeviceContext}.
+     * register memory under {@link MemoryContext} for {@link #getMemory}, and devices under {@link DeviceContext}
+     * for lookup by their declared value types.
      * Contexts registered under the same interface (by any plugin) are indexed from 0 in registration order.
      *
      * @param pluginID         owner plugin ID
@@ -84,21 +85,24 @@ public interface ContextPool {
     }
 
     /**
-     * Get first accessible device context with given data type.
+     * Looks up a device registered under {@link DeviceContext} and checks its declared read and write types.
+     * Use the device-specific interface to look up endpoints with parameterized value types.
      *
-     * @param <D>      device data type
      * @param pluginID requesting plugin ID
-     * @param dataType expected device data type
-     * @return device context
-     * @throws ContextNotFoundException if the device does not exist, is not accessible or has different data type
+     * @param readType expected read value class
+     * @param writeType expected write value class
+     * @param index index in device registration order, or -1 for the first accessible device
+     * @param <R> read value type
+     * @param <W> write value type
+     * @return the accessible device with the specified value types
+     * @throws ContextNotFoundException if the device is unavailable or either declared value type differs
      */
-    @SuppressWarnings("unchecked")
-    default <D> DeviceContext<D> getDevice(long pluginID, Class<D> dataType) throws ContextNotFoundException {
-        DeviceContext<?> device = get(pluginID, DeviceContext.class);
-        if (device.getDataType() != dataType) {
-            throw new ContextNotFoundException(
-                    "Unexpected device data type. Expected " + dataType + " but was: " + device.getDataType());
-        }
-        return (DeviceContext<D>) device;
+    <R, W> DeviceContext<R, W> getDevice(long pluginID, Class<R> readType, Class<W> writeType, int index)
+            throws ContextNotFoundException;
+
+    /** Looks up the first accessible device and checks its declared value types. */
+    default <R, W> DeviceContext<R, W> getDevice(long pluginID, Class<R> readType, Class<W> writeType)
+            throws ContextNotFoundException {
+        return getDevice(pluginID, readType, writeType, -1);
     }
 }

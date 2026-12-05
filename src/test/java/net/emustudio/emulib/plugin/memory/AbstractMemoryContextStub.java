@@ -3,6 +3,11 @@
 package net.emustudio.emulib.plugin.memory;
 
 public class AbstractMemoryContextStub extends AbstractMemoryContext<Object> {
+    @Override
+    public String getName() {
+        return "Test memory";
+    }
+
 
     @Override
     public Object read(int location) {
