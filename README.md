@@ -25,14 +25,14 @@ For Maven:
 <dependency>
     <groupId>net.emustudio</groupId>
     <artifactId>emulib</artifactId>
-    <version>12.2.0-SNAPSHOT</version>
+    <version>13.0.0-SNAPSHOT</version>
 </dependency>
 ```
 
 For Gradle:
 
 ```groovy
-implementation 'net.emustudio:emulib:12.2.0-SNAPSHOT'
+implementation 'net.emustudio:emulib:13.0.0-SNAPSHOT'
 ```
 
 ### Compatibility
