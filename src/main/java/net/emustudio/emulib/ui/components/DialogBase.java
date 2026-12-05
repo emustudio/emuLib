@@ -48,21 +48,19 @@ public abstract class DialogBase extends JDialog {
                 KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
     }
 
-    /** Disposes a dialog on the EDT. Can be called from any thread. */
-    public static void disposeOnEdt(JDialog dialog) {
-        if (dialog == null) return;
-        if (SwingUtilities.isEventDispatchThread()) {
-            dialog.dispose();
-        } else {
-            SwingUtilities.invokeLater(dialog::dispose);
-        }
-    }
-
     /**
-     * Disposes the dialog and removes the ESC key listeners.
+     * Disposes the dialog and removes the ESC key listeners. Calls from outside the EDT queue disposal on the EDT.
      */
     @Override
     public void dispose() {
+        if (SwingUtilities.isEventDispatchThread()) {
+            disposeDialog();
+        } else {
+            SwingUtilities.invokeLater(this::disposeDialog);
+        }
+    }
+
+    private void disposeDialog() {
         GUI.removeKeyListenerRecursively(this, escapeKeyListener);
         super.dispose();
     }
