@@ -2,13 +2,10 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.cpu;
 
-import net.emustudio.emulib.plugin.annotations.PLUGIN_TYPE;
-import net.emustudio.emulib.plugin.annotations.PluginRoot;
 import net.emustudio.emulib.application.ApplicationApi;
 import net.emustudio.emulib.application.settings.PluginSettings;
 import javax.swing.JPanel;
 
-@PluginRoot(type = PLUGIN_TYPE.CPU, title = "title")
 public class AbstractCPUStub extends AbstractCPU {
     int destroyed;
     int location;
@@ -41,5 +38,6 @@ public class AbstractCPUStub extends AbstractCPU {
     @Override public int getAddressSpaceSize() { return 256; }
     @Override public Decoder getDecoder() { return null; }
     @Override public void initialize() { }
+    @Override public String getTitle() { return "title"; }
     @Override public String getDescription() { return "CPU stub"; }
 }

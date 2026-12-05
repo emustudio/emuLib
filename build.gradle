@@ -42,6 +42,7 @@ dependencies {
   // provided by compiler plugins that use the plugins.compiler.antlr helpers
   compileOnlyWithTests('org.antlr:antlr4-runtime:4.13.2')
 
+  implementation 'com.electronwill.night-config:toml:3.8.3'
   implementation 'org.jcodec:jcodec:0.2.3'
   implementation 'org.jcodec:jcodec-javase:0.2.3'
 

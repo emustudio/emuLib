@@ -2,13 +2,9 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin;
 
-import net.emustudio.emulib.plugin.annotations.PluginRoot;
 import net.emustudio.emulib.application.ApplicationApi;
 
 import javax.swing.*;
-import java.util.Locale;
-import java.util.MissingResourceException;
-import java.util.ResourceBundle;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -20,14 +16,12 @@ import java.util.concurrent.CompletableFuture;
  * Each plugin must meet several requirements:
  * <p>
  * - this interface, or its derivative, must be implemented by one and only one class (so-called "root class")
- * - the root class has to be annotated with {@link net.emustudio.emulib.plugin.annotations.PluginRoot} annotation
- * with required parameters
+ * - the plugin JAR declares the root class and plugin type in {@value PluginDescriptor#RESOURCE}
  * - the root class has to have single constructor with 3 parameters (see below).
  * <p>
  * The constructor signature has to look like this:
  * <p>
  * <code>
- * \@PluginRoot(...)
  * SamplePlugin(long pluginId, ApplicationApi emustudio, PluginSettings settings) {
  * ...
  * }
@@ -109,60 +103,48 @@ public interface Plugin {
     }
 
     /**
-     * Get run-time title of this plugin. Defaults to {@link PluginRoot#title()}.
+     * Get the runtime title of this plugin. Defaults to the title in the plugin descriptor.
      *
      * @return run-time title of the plugin
      */
     default String getTitle() {
-        return getClass().getAnnotation(PluginRoot.class).title();
+        return PluginDescriptor.forClass(getClass()).map(PluginDescriptor::title).orElseGet(getClass()::getSimpleName);
     }
 
     /**
-     * Get plugin short description. Defaults to {@link PluginRoot#description()}.
+     * Get the short description from the plugin descriptor.
      *
      * @return plugin description
      */
     default String getDescription() {
-        return getClass().getAnnotation(PluginRoot.class).description();
+        return PluginDescriptor.forClass(getClass()).map(PluginDescriptor::description).orElse("");
     }
 
     /**
-     * Get the plugin's user documentation URL. Defaults to {@link PluginRoot#documentationUrl()}.
+     * Get the plugin's user documentation URL from the plugin descriptor.
      *
      * @return documentation URL, or an empty string if none is available
      */
     default String getDocumentationUrl() {
-        return getClass().getAnnotation(PluginRoot.class).documentationUrl();
+        return PluginDescriptor.forClass(getClass()).map(PluginDescriptor::documentationUrl).orElse("");
     }
 
     /**
-     * Get version of the plugin, read as {@code version} key from a {@code version.properties} resource bundle in the
-     * plugin class's package. A missing bundle or key returns {@code "(unknown)"}.
+     * Get the version from the plugin descriptor. Missing version metadata returns {@code "(unknown)"}.
      *
      * @return version string
      */
     default String getVersion() {
-        return readMetadata("version");
+        return PluginDescriptor.forClass(getClass()).map(PluginDescriptor::version).orElse("(unknown)");
     }
 
     /**
-     * Get copyright string, read as {@code copyright} key from the same resource bundle as {@link #getVersion()}.
+     * Get the copyright text from the plugin descriptor. Missing copyright metadata returns {@code "(unknown)"}.
      *
      * @return copyright string
      */
     default String getCopyright() {
-        return readMetadata("copyright");
-    }
-
-    private String readMetadata(String key) {
-        Class<?> pluginClass = getClass();
-        try {
-            ResourceBundle bundle = ResourceBundle.getBundle(
-                    pluginClass.getPackageName() + ".version", Locale.getDefault(), pluginClass.getClassLoader());
-            return bundle.getString(key);
-        } catch (MissingResourceException e) {
-            return "(unknown)";
-        }
+        return PluginDescriptor.forClass(getClass()).map(PluginDescriptor::copyright).orElse("(unknown)");
     }
 
     /**
