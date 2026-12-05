@@ -20,4 +20,11 @@ import net.jcip.annotations.ThreadSafe;
  */
 @ThreadSafe
 public interface Context {
+    /**
+     * Returns a non-blank, human-readable name for this context. The name is stable for the lifetime
+     * of the context and may be shared by other instances. Safe to call from any thread.
+     *
+     * @return the name used in diagnostics
+     */
+    String getName();
 }
