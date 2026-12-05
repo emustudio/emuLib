@@ -126,7 +126,7 @@ System_Boundary(jvm, "emuStudio runtime JVM") {
 }
 
 Container_Ext(slf4j, "SLF4J API", "compileOnly", "Logging facade")
-Container_Ext(jcip, "JCIP annotations", "compileOnly", "Concurrency documentation")
+Container_Ext(jsr305, "JSR-305 annotations", "Transitive via JCodec", "Concurrency documentation")
 Container_Ext(antlr, "ANTLR runtime", "compileOnly", "Compiler-plugin parsing integration")
 Container_Ext(jcodec, "JCodec", "implementation", "Video encoding and recording")
 
@@ -134,7 +134,7 @@ Rel(app, emulib, "Implements application; consumes plugin")
 Rel(pluginJars, emulib, "Implements and reuses plugin; consumes application")
 Rel(app, pluginJars, "Loads and controls")
 Rel(emulib, slf4j, "Uses")
-Rel(emulib, jcip, "Uses")
+Rel(emulib, jsr305, "Uses")
 Rel(emulib, antlr, "Uses from compiler-plugin integration")
 Rel(emulib, jcodec, "Encodes recordings")
 
@@ -144,9 +144,10 @@ Rel(emulib, jcodec, "Encodes recordings")
 === Container constraints
 
 * emuLib remains one artifact; the separation is expressed through packages.
-* SLF4J, JCIP annotations, and ANTLR are `compileOnly`. The consuming runtime
+* SLF4J and ANTLR are `compileOnly`. The consuming runtime
   supplies them when the corresponding feature is used.
-* JCodec is an implementation dependency used for media recording.
+* JCodec is an implementation dependency used for media recording and provides the
+  `javax.annotation.concurrent` annotations through its JSR-305 dependency.
 * The main application and plugins share the same public emuLib types at runtime.
 
 == Level 3 - Components

@@ -5,7 +5,7 @@ package net.emustudio.emulib.application;
 import net.emustudio.emulib.application.ui.Dialogs;
 import net.emustudio.emulib.application.annotations.MemoryAnnotations;
 import net.emustudio.emulib.application.ui.GUI;
-import net.jcip.annotations.ThreadSafe;
+import javax.annotation.concurrent.ThreadSafe;
 
 /**
  * emuStudio application API.

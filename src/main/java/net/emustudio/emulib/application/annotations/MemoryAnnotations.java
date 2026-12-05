@@ -3,7 +3,7 @@
 package net.emustudio.emulib.application.annotations;
 
 import net.emustudio.emulib.plugin.compiler.SourceCodePosition;
-import net.jcip.annotations.ThreadSafe;
+import javax.annotation.concurrent.ThreadSafe;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

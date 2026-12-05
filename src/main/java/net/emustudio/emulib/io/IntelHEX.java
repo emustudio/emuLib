@@ -3,7 +3,7 @@
 package net.emustudio.emulib.io;
 
 import net.emustudio.emulib.plugin.memory.MemoryContext;
-import net.jcip.annotations.NotThreadSafe;
+import javax.annotation.concurrent.NotThreadSafe;
 
 import java.io.BufferedReader;
 import java.io.IOException;
