@@ -4,6 +4,7 @@ package net.emustudio.emulib.plugin.debugger;
 
 import net.emustudio.emulib.Numbers;
 
+import javax.annotation.concurrent.Immutable;
 import java.io.*;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -19,6 +20,7 @@ import java.util.OptionalInt;
 import java.util.RandomAccess;
 
 /** Raw state and ordered accesses. Rows are formatted only when read. */
+@Immutable
 public final class PackedStep extends AbstractList<ViewRow> implements RandomAccess {
     private static final int MAX_ROWS = 4096;
     private static final int MAX_SCHEMA_BYTES = 65_536;

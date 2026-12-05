@@ -4,6 +4,8 @@ package net.emustudio.emulib.plugin.device;
 
 import net.emustudio.emulib.plugin.Context;
 
+import javax.annotation.concurrent.ThreadSafe;
+
 /**
  * Addressed data exchange with a device. Each context defines its address space and the values it
  * transfers. Addresses can represent I/O ports, registers, or positions in a device.
@@ -12,6 +14,7 @@ import net.emustudio.emulib.plugin.Context;
  * @param <R> type read from the device, or {@link Void} for a write-only device
  * @param <W> type written to the device, or {@link Void} for a read-only device
  */
+@ThreadSafe
 public interface DeviceContext<R, W> extends Context {
 
     /**

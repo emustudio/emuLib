@@ -2,6 +2,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.io.audio;
 
+import javax.annotation.concurrent.ThreadSafe;
 import javax.sound.sampled.*;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -18,6 +19,7 @@ import java.util.Objects;
  *
  * @param <K> sample identifier, such as a plugin's own enum
  */
+@ThreadSafe
 public final class SamplePlayer<K> implements AutoCloseable {
     private final AudioFormat format;
     private final ClipFactory clipFactory;

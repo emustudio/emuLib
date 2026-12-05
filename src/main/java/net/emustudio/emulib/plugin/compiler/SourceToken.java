@@ -2,11 +2,13 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.compiler;
 
+import javax.annotation.concurrent.Immutable;
 import java.util.Objects;
 
 /**
  * Immutable lexical token with an optional declaration name or include path.
  */
+@Immutable
 public final class SourceToken implements Token {
     private final int type, offset;
     private final String text, name, referencedFile;

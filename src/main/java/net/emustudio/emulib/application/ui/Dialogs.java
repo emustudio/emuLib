@@ -4,6 +4,7 @@ package net.emustudio.emulib.application.ui;
 
 import net.emustudio.emulib.io.FileType;
 
+import javax.annotation.concurrent.NotThreadSafe;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -16,6 +17,7 @@ import java.util.Optional;
  * <p>
  * Example: {@code dialogs.showError("Cannot open file", "Open file")}
  */
+@NotThreadSafe
 public interface Dialogs {
 
     enum Answer {

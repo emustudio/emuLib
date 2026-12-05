@@ -3,6 +3,7 @@
 package net.emustudio.emulib.application.annotations;
 
 import net.emustudio.emulib.plugin.compiler.SourceCodePosition;
+import javax.annotation.concurrent.Immutable;
 import javax.annotation.concurrent.ThreadSafe;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,6 +27,7 @@ public final class MemoryAnnotations {
     private static final int PAGE_SHIFT = 8;
     private static final int MAX_INDEXED_PAGES = 1024;
     /** An annotation covers the half-open address range [start, end). */
+    @Immutable
     public static final class Entry {
         public final long ownerId;
         public final long entryId;

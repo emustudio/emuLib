@@ -2,9 +2,11 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.debugger;
 
+import javax.annotation.concurrent.Immutable;
 import java.util.List;
 
 /** Passive detail row; tags are opaque identities and links belong to this row's event. */
+@Immutable
 public final class ViewRow {
     public final String group, label, before, after;
     public final boolean changed;

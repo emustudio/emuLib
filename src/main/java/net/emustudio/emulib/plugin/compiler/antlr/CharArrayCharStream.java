@@ -6,6 +6,8 @@ import org.antlr.v4.runtime.CharStream;
 import org.antlr.v4.runtime.IntStream;
 import org.antlr.v4.runtime.misc.Interval;
 
+import javax.annotation.concurrent.NotThreadSafe;
+
 /**
  * A zero-copy {@link CharStream} backed directly by a {@code char[]} slice.
  * <p>
@@ -24,6 +26,7 @@ import org.antlr.v4.runtime.misc.Interval;
  * <b>Limitation:</b> Assumes all characters are in the BMP (U+0000–U+FFFF),
  * which is true for assembly language source code.
  */
+@NotThreadSafe
 public final class CharArrayCharStream implements CharStream {
     private final char[] data;
     private final int start;

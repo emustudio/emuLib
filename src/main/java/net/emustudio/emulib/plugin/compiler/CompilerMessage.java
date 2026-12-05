@@ -2,12 +2,14 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.compiler;
 
+import javax.annotation.concurrent.Immutable;
 import java.util.Objects;
 import java.util.Optional;
 
 /**
  * Messages are passed to compiler listeners when the compiler wishes to say something.
  */
+@Immutable
 public final class CompilerMessage {
 
     public enum Type {

@@ -5,6 +5,7 @@ package net.emustudio.emulib.plugin.compiler;
 import net.emustudio.emulib.plugin.Plugin;
 import net.emustudio.emulib.io.FileType;
 
+import javax.annotation.concurrent.Immutable;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
@@ -59,6 +60,7 @@ public interface Compiler extends Plugin {
     }
 
     /** A resolved include and the half-open UTF-16 range of its filename in the editor text. */
+    @Immutable
     final class IncludeReference {
         public final int startOffset;
         public final int endOffset;

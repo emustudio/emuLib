@@ -4,6 +4,7 @@ package net.emustudio.emulib.ui.components;
 
 import net.emustudio.emulib.application.ui.GUI;
 
+import javax.annotation.concurrent.NotThreadSafe;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.KeyAdapter;
@@ -17,6 +18,7 @@ import java.awt.event.KeyListener;
  * of their constructor. The dialog is packed, centered on its parent, disposed on close, and closed by ESC
  * (unless {@link #shouldCloseOnEscape()} returns {@code false}). A disposed dialog can be shown again.
  */
+@NotThreadSafe
 public abstract class DialogBase extends JDialog {
 
     // Primary ESC handler: key listeners run before component key bindings, so ESC is caught before
