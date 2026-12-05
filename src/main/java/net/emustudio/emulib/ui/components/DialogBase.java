@@ -10,7 +10,6 @@ import java.awt.*;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
-import java.util.function.Supplier;
 
 /**
  * Base class for emuStudio dialogs.
@@ -36,31 +35,17 @@ public abstract class DialogBase extends JDialog {
     /**
      * @param parent parent window; {@code null} uses the shared Swing owner frame
      * @param title  dialog title
-     * @param modal  whether the dialog is application-modal
+     * @param modal  whether the dialog blocks other application windows
      */
     protected DialogBase(Window parent, String title, boolean modal) {
         super(parent == null ? JOptionPane.getRootFrame() : parent, title,
-                modal ? DEFAULT_MODALITY_TYPE : ModalityType.MODELESS);
+                modal ? ModalityType.APPLICATION_MODAL : ModalityType.MODELESS);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         GUI.relayoutOnShow(this);
 
         // Fallback ESC handler for dialogs without focusable components; fires even when nothing has focus.
         getRootPane().registerKeyboardAction(e -> closeOnEscape(),
                 KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
-    }
-
-    /** Shows a modeless dialog on the EDT, reusing the current window until it is disposed. */
-    public static <D extends JDialog> D showModeless(D current, Supplier<? extends D> createDialog) {
-        if (current != null && current.isDisplayable()) {
-            if (!current.isVisible()) current.setVisible(true);
-            current.toFront();
-            return current;
-        }
-
-        D dialog = createDialog.get();
-        dialog.setModal(false);
-        dialog.setVisible(true);
-        return dialog;
     }
 
     /** Disposes a dialog on the EDT. Can be called from any thread. */
@@ -73,11 +58,12 @@ public abstract class DialogBase extends JDialog {
         }
     }
 
-    /** Creates an OK/Cancel dialog for use with {@link #showModeless}. Runs {@code accept} only on OK. */
+    /** Creates a modeless OK/Cancel dialog. Runs {@code accept} only on OK. */
     public static JDialog createConfirmation(Component parent, String title, Object content, int messageType,
                                              Runnable accept) {
         JOptionPane options = new JOptionPane(content, messageType, JOptionPane.OK_CANCEL_OPTION);
         JDialog dialog = options.createDialog(parent, title);
+        dialog.setModal(false);
         options.addPropertyChangeListener(JOptionPane.VALUE_PROPERTY, event -> {
             Object value = event.getNewValue();
             if (value == JOptionPane.UNINITIALIZED_VALUE) return;
@@ -97,12 +83,17 @@ public abstract class DialogBase extends JDialog {
     }
 
     /**
-     * Shows or hides the dialog; showing re-registers ESC key listeners removed by {@link #dispose()}.
+     * Shows or hides the dialog. Showing a visible modeless dialog brings it to the front.
+     * Showing a disposed dialog restores ESC key listeners removed by {@link #dispose()}.
      *
      * @param visible whether to show the dialog
      */
     @Override
     public void setVisible(boolean visible) {
+        if (visible && !isModal() && isVisible()) {
+            toFront();
+            return;
+        }
         if (visible) {
             GUI.addKeyListenerRecursively(this, escapeKeyListener);
         }

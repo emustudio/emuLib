@@ -12,6 +12,7 @@ import org.junit.Test;
 
 import javax.swing.*;
 import java.awt.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.*;
@@ -82,20 +83,22 @@ public class GUIWindowLayoutTest {
     }
 
     @Test(timeout = 10000)
-    public void modelessDialogReusesTheWindowUntilItCloses() throws Exception {
+    public void showingAVisibleModelessDialogBringsItToTheFront() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            TestDialog first = DialogBase.showModeless(null, () -> new TestDialog(false));
-            window = first;
-            assertSame(first, DialogBase.showModeless(first, () -> new TestDialog(false)));
-            assertTrue(first.isShowing());
-
-            first.dispose();
-            TestDialog reopened = DialogBase.showModeless(first, () -> new TestDialog(false));
-            window = reopened;
-            assertNotSame(first, reopened);
-            assertTrue(reopened.isShowing());
-            DialogBase.disposeOnEdt(reopened);
-            assertFalse(reopened.isDisplayable());
+            AtomicBoolean shownAgain = new AtomicBoolean();
+            TestDialog dialog = new TestDialog(false) {
+                @Override public void toFront() {
+                    shownAgain.set(true);
+                    super.toFront();
+                }
+            };
+            window = dialog;
+            assertFalse(dialog.isModal());
+            dialog.setVisible(true);
+            shownAgain.set(false);
+            dialog.setVisible(true);
+            assertTrue(shownAgain.get());
+            assertTrue(dialog.isShowing());
         });
     }
 
