@@ -4,6 +4,8 @@ package net.emustudio.emulib.plugin.cpu;
 
 import net.emustudio.emulib.plugin.Context;
 
+import javax.annotation.concurrent.ThreadSafe;
+
 /**
  * CPU context can be used by plugins which are connected to CPU.
  * <p>
@@ -11,6 +13,7 @@ import net.emustudio.emulib.plugin.Context;
  * CPU contexts, should declare a dependency on the CPU plugin.
  */
 @SuppressWarnings("unused")
+@ThreadSafe
 public interface CPUContext extends Context {
     /** Current CPU run state. */
     CPU.RunState getRunState();

@@ -4,6 +4,7 @@ package net.emustudio.emulib.plugin.debugger;
 
 import net.emustudio.emulib.plugin.cpu.DecodedInstruction;
 
+import javax.annotation.concurrent.NotThreadSafe;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -15,7 +16,11 @@ import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-/** Observer handoff between settings and execution threads. Machine interpretation belongs to the plugin. */
+/**
+ * Observer handoff between settings and execution threads. Machine interpretation belongs to the plugin.
+ * Register and detach observers across threads. Run step and block callbacks on the CPU worker.
+ */
+@NotThreadSafe
 public final class DebuggingSupport {
     private static final Logger LOGGER = Logger.getLogger(DebuggingSupport.class.getName());
     private final Runnable beforeInstruction;

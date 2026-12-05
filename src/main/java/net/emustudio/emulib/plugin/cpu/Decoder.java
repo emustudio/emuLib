@@ -2,10 +2,13 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.cpu;
 
+import javax.annotation.concurrent.NotThreadSafe;
+
 /**
  * An instruction decoder interface.
  */
 @SuppressWarnings("unused")
+@NotThreadSafe
 public interface Decoder {
     /**
      * Decodes an instruction.

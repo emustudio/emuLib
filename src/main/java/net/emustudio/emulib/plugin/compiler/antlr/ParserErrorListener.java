@@ -8,11 +8,13 @@ import org.antlr.v4.runtime.BaseErrorListener;
 import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Recognizer;
 
+import javax.annotation.concurrent.Immutable;
 import java.util.Objects;
 
 /**
  * ANTLR error listener which throws {@link CompileException} on first syntax error.
  */
+@Immutable
 public class ParserErrorListener extends BaseErrorListener {
     private final String fileName;
 

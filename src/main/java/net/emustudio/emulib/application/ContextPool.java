@@ -7,12 +7,16 @@ import net.emustudio.emulib.plugin.Plugin;
 import net.emustudio.emulib.plugin.device.DeviceContext;
 import net.emustudio.emulib.plugin.memory.MemoryContext;
 
+import javax.annotation.concurrent.NotThreadSafe;
+
 /**
  * Context pool manages contexts of all plugins.
+ * Serialize pool access with plugin lifecycle operations.
  * <p>
  * A plugin registers its contexts in its constructor and obtains contexts of other (connected) plugins in
  * {@link Plugin#initialize()}.
  */
+@NotThreadSafe
 public interface ContextPool {
 
     /**

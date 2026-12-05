@@ -2,7 +2,10 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.debugger;
 
+import javax.annotation.concurrent.Immutable;
+
 /** Finds an earlier retained event carrying the opaque tag; no live machine reference. */
+@Immutable
 public final class NavLink {
     public final String label, tag;
 

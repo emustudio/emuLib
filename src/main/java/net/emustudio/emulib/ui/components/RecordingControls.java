@@ -8,6 +8,7 @@ import net.emustudio.emulib.recording.RecordingSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.annotation.concurrent.NotThreadSafe;
 import javax.swing.AbstractButton;
 import javax.swing.Icon;
 import javax.swing.SwingUtilities;
@@ -21,6 +22,7 @@ import java.util.concurrent.ExecutionException;
 /**
  * Manages the recording button and save dialog for one display window.
  */
+@NotThreadSafe
 public final class RecordingControls {
     private static final Logger LOGGER = LoggerFactory.getLogger(RecordingControls.class);
     private static final FileType MP4_FILE = new FileType("MP4 video", "mp4");

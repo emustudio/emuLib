@@ -2,6 +2,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.io;
 
+import javax.annotation.concurrent.Immutable;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -190,6 +191,7 @@ public final class FileLoader {
      * BIN/HEX blocks carry plain bytes. Tape blocks carry an ID and the original block body: TAP blocks have ID 0x10
      * and body = flag, data and checksum; TZX bodies contain all fields after the block ID.
      */
+    @Immutable
     public static final class Block {
         private final Format format;
         private final int address;
@@ -279,6 +281,7 @@ public final class FileLoader {
     /**
      * ZX Spectrum tape header (the 17 bytes after flag 0).
      */
+    @Immutable
     public static final class SpectrumHeader {
         private final int type;
         private final String fileName;

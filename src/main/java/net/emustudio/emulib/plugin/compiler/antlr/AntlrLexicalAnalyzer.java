@@ -12,11 +12,13 @@ import org.antlr.v4.runtime.TokenSource;
 import org.antlr.v4.runtime.misc.Interval;
 import org.antlr.v4.runtime.misc.Pair;
 
+import javax.annotation.concurrent.NotThreadSafe;
 import java.util.Objects;
 
 /**
  * Lexical analyzer backed by ANTLR lexer. ANTLR token types are mapped to emuLib {@link Token} types.
  */
+@NotThreadSafe
 public class AntlrLexicalAnalyzer implements LexicalAnalyzer {
     protected final Lexer lexer;
     private final String lineCommentStart;
@@ -55,6 +57,7 @@ public class AntlrLexicalAnalyzer implements LexicalAnalyzer {
     /**
      * ANTLR token implementing emuLib {@link Token}.
      */
+    @NotThreadSafe
     public static class EmuToken extends CommonToken implements Token {
         EmuToken(Pair<TokenSource, CharStream> source, int type, int channel, int start, int stop) {
             super(source, type, channel, start, stop);

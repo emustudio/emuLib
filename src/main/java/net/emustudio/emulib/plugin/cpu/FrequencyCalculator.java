@@ -2,6 +2,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.cpu;
 
+import javax.annotation.concurrent.NotThreadSafe;
 import java.util.Objects;
 import java.util.function.LongSupplier;
 
@@ -10,6 +11,7 @@ import java.util.function.LongSupplier;
  * passedCycles, and stop; observers call sample. Cycle publication is batched to keep
  * atomic updates out of the instruction loop. Sampling returns a value without publishing execution notifications.
  */
+@NotThreadSafe
 public final class FrequencyCalculator implements CPUContext.PassedCyclesListener {
     private static final long PUBLICATION_CYCLES = 4096;
     private final LongSupplier nanoTime;

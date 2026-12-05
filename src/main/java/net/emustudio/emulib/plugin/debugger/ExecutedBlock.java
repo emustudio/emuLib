@@ -4,6 +4,7 @@ package net.emustudio.emulib.plugin.debugger;
 
 import net.emustudio.emulib.plugin.cpu.DecodedInstruction;
 
+import javax.annotation.concurrent.Immutable;
 import java.util.List;
 import java.util.HashSet;
 import java.util.Set;
@@ -14,6 +15,7 @@ import java.util.Set;
  * Transition sources belong to the block, including the explicit final last-address to next-address edge.
  * Unchanged facts already delivered to the same observer may be omitted; consumers accumulate contributions.
  */
+@Immutable
 public final class ExecutedBlock {
     private final List<DecodedInstruction> instructions;
     private final List<Transition> transitions;
@@ -45,6 +47,7 @@ public final class ExecutedBlock {
     public int nextAddress() { return nextAddress; }
 
     /** An explicitly observed transition; neither endpoint is required to be a fall-through address. */
+    @Immutable
     public static final class Transition {
         private final int from;
         private final int to;

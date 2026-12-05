@@ -4,6 +4,7 @@ package net.emustudio.emulib.plugin.debugger;
 
 import net.emustudio.emulib.plugin.cpu.DecodedInstruction;
 
+import javax.annotation.concurrent.NotThreadSafe;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -14,6 +15,7 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /** Execution-thread scratch state for CPU adapters that capture packed steps. */
+@NotThreadSafe
 public final class PackedCapture {
     private static final int MAX_DESCRIPTIONS = 4096;
     private final String machine;

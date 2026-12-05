@@ -2,6 +2,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.application.ui;
 
+import javax.annotation.concurrent.NotThreadSafe;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ContainerEvent;
@@ -24,6 +25,7 @@ import java.util.regex.Pattern;
  * The host application (e.g., emuStudio) implements the factory methods and provides the instance via
  * {@link net.emustudio.emulib.application.ApplicationApi#getGUI()}. Panel layout constraints are MigLayout strings.
  */
+@NotThreadSafe
 public interface GUI {
 
     /**

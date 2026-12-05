@@ -2,12 +2,14 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.cpu;
 
+import javax.annotation.concurrent.Immutable;
 import java.util.Objects;
 
 /**
  * Immutable facts about one successfully decoded instruction.
  * Accessors describe captured input and never read live memory.
  */
+@Immutable
 public interface DecodedInstruction {
     /** Logical instruction start, in the CPU's address units. */
     int address();

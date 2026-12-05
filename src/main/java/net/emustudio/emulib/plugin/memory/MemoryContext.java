@@ -4,6 +4,8 @@ package net.emustudio.emulib.plugin.memory;
 
 import net.emustudio.emulib.plugin.Context;
 
+import javax.annotation.concurrent.ThreadSafe;
+
 /**
  * Memory context
  * <p>
@@ -15,6 +17,7 @@ import net.emustudio.emulib.plugin.Context;
  * @param <CellType> memory cell type
  */
 @SuppressWarnings("unused")
+@ThreadSafe
 public interface MemoryContext<CellType> extends Context {
     /**
      * A listener for receiving memory related events.

@@ -2,10 +2,12 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.debugger;
 
+import javax.annotation.concurrent.Immutable;
 import java.util.List;
 import java.util.OptionalInt;
 
 /** Immutable capture; contains no machine objects and can be rendered without the plugin. */
+@Immutable
 public final class StepView {
     public final String summary, foldKey;
     public final OptionalInt programLocation;

@@ -2,9 +2,11 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.debugger;
 
+import javax.annotation.concurrent.Immutable;
 import java.util.List;
 
 /** Already formatted watch value. Alternatives contain text, never executable formatters. */
+@Immutable
 public final class ValueView {
     public final String text;
     public final List<Format> formats;
@@ -16,6 +18,7 @@ public final class ValueView {
         this.changed = changed;
     }
 
+    @Immutable
     public static final class Format {
         public final String label, text;
 
