@@ -12,6 +12,8 @@ import org.junit.Test;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.KeyListener;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.*;
@@ -78,6 +80,52 @@ public class GUIWindowLayoutTest {
             dialog.dispose();
             dialog.setVisible(true);
             assertRootLayout(dialog, dialog.getRootPane());
+        });
+    }
+
+    @Test(timeout = 10000)
+    public void disposingFromAWorkerRemovesKeyListenersOnTheEdt() throws Exception {
+        AtomicReference<Boolean> removedOnEdt = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            JLabel content = new JLabel("Content") {
+                @Override public synchronized void removeKeyListener(KeyListener listener) {
+                    removedOnEdt.set(SwingUtilities.isEventDispatchThread());
+                    super.removeKeyListener(listener);
+                }
+            };
+            window = new TestDialog(false) {
+                @Override protected JComponent initializeComponents() {
+                    return content;
+                }
+            };
+            window.setVisible(true);
+        });
+
+        window.dispose();
+
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(Boolean.TRUE, removedOnEdt.get());
+            assertFalse(window.isDisplayable());
+        });
+    }
+
+    @Test(timeout = 10000)
+    public void showingAVisibleModelessDialogBringsItToTheFront() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            AtomicBoolean shownAgain = new AtomicBoolean();
+            TestDialog dialog = new TestDialog(false) {
+                @Override public void toFront() {
+                    shownAgain.set(true);
+                    super.toFront();
+                }
+            };
+            window = dialog;
+            assertFalse(dialog.isModal());
+            dialog.setVisible(true);
+            shownAgain.set(false);
+            dialog.setVisible(true);
+            assertTrue(shownAgain.get());
+            assertTrue(dialog.isShowing());
         });
     }
 

@@ -35,11 +35,11 @@ public abstract class DialogBase extends JDialog {
     /**
      * @param parent parent window; {@code null} uses the shared Swing owner frame
      * @param title  dialog title
-     * @param modal  whether the dialog is application-modal
+     * @param modal  whether the dialog blocks other application windows
      */
     protected DialogBase(Window parent, String title, boolean modal) {
         super(parent == null ? JOptionPane.getRootFrame() : parent, title,
-                modal ? DEFAULT_MODALITY_TYPE : ModalityType.MODELESS);
+                modal ? ModalityType.APPLICATION_MODAL : ModalityType.MODELESS);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         GUI.relayoutOnShow(this);
 
@@ -49,21 +49,34 @@ public abstract class DialogBase extends JDialog {
     }
 
     /**
-     * Disposes the dialog and removes the ESC key listeners.
+     * Disposes the dialog and removes the ESC key listeners. Calls from outside the EDT queue disposal on the EDT.
      */
     @Override
     public void dispose() {
+        if (SwingUtilities.isEventDispatchThread()) {
+            disposeDialog();
+        } else {
+            SwingUtilities.invokeLater(this::disposeDialog);
+        }
+    }
+
+    private void disposeDialog() {
         GUI.removeKeyListenerRecursively(this, escapeKeyListener);
         super.dispose();
     }
 
     /**
-     * Shows or hides the dialog; showing re-registers ESC key listeners removed by {@link #dispose()}.
+     * Shows or hides the dialog. Showing a visible modeless dialog brings it to the front.
+     * Showing a disposed dialog restores ESC key listeners removed by {@link #dispose()}.
      *
      * @param visible whether to show the dialog
      */
     @Override
     public void setVisible(boolean visible) {
+        if (visible && !isModal() && isVisible()) {
+            toFront();
+            return;
+        }
         if (visible) {
             GUI.addKeyListenerRecursively(this, escapeKeyListener);
         }

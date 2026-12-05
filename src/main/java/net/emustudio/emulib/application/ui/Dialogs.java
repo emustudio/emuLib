@@ -35,7 +35,15 @@ public interface Dialogs {
      * @param title   dialog title
      * @return answer
      */
-    Answer ask(String message, String title);
+    default Answer ask(String message, String title) {
+        return ask(message, title, Answer.YES, Answer.NO, Answer.CANCEL);
+    }
+
+    /**
+     * Shows the requested buttons in order and waits for an answer. An empty list uses Yes, No, Cancel.
+     * Dismissing the window or calling without a GUI returns {@link Answer#CANCEL}.
+     */
+    Answer ask(String message, String title, Answer... buttons);
 
     /**
      * @param message message
