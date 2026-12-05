@@ -10,6 +10,7 @@ import java.awt.Component;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * Dialogs used by emuStudio and plugins.
@@ -23,7 +24,7 @@ import java.util.Optional;
 public interface Dialogs {
 
     enum Answer {
-        YES, NO, CANCEL
+        YES, NO, CANCEL, OK
     }
 
     void showError(String message, String title);
@@ -37,14 +38,23 @@ public interface Dialogs {
      * @param title   dialog title
      * @return answer
      */
-    Answer ask(String message, String title);
+    default Answer ask(String message, String title) {
+        return ask(message, title, Answer.YES, Answer.NO, Answer.CANCEL);
+    }
 
     /**
-     * Creates a modeless OK/Cancel dialog without showing it. The callback runs only on OK.
-     * Returns empty when GUI is disabled. A null owner uses the current dialog parent.
+     * Shows the requested buttons in order and waits for an answer. An empty list uses Yes, No, Cancel.
+     * Dismissing the window or calling without a GUI returns {@link Answer#CANCEL}.
      */
-    Optional<JDialog> createConfirmation(Component owner, String title, Object content, int messageType,
-                                         Runnable onConfirm);
+    Answer ask(String message, String title, Answer... buttons);
+
+    /**
+     * Shows a modeless question and delivers its answer to the callback. An empty list uses Yes, No, Cancel.
+     * A null owner uses the current dialog parent. Dismissing the window delivers {@link Answer#CANCEL}.
+     * Without a GUI, delivers {@link Answer#CANCEL} and returns an empty result.
+     */
+    Optional<JDialog> ask(Component owner, Object message, String title, int messageType,
+                          Consumer<Answer> onAnswer, Answer... buttons);
 
     /**
      * @param message message
