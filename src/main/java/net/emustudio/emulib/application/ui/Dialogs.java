@@ -5,6 +5,8 @@ package net.emustudio.emulib.application.ui;
 import net.emustudio.emulib.io.FileType;
 
 import javax.annotation.concurrent.NotThreadSafe;
+import javax.swing.JDialog;
+import java.awt.Component;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -36,6 +38,13 @@ public interface Dialogs {
      * @return answer
      */
     Answer ask(String message, String title);
+
+    /**
+     * Creates a modeless OK/Cancel dialog without showing it. The callback runs only on OK.
+     * Returns empty when GUI is disabled. A null owner uses the current dialog parent.
+     */
+    Optional<JDialog> createConfirmation(Component owner, String title, Object content, int messageType,
+                                         Runnable onConfirm);
 
     /**
      * @param message message

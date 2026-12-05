@@ -58,21 +58,6 @@ public abstract class DialogBase extends JDialog {
         }
     }
 
-    /** Creates a modeless OK/Cancel dialog. Runs {@code accept} only on OK. */
-    public static JDialog createConfirmation(Component parent, String title, Object content, int messageType,
-                                             Runnable accept) {
-        JOptionPane options = new JOptionPane(content, messageType, JOptionPane.OK_CANCEL_OPTION);
-        JDialog dialog = options.createDialog(parent, title);
-        dialog.setModal(false);
-        options.addPropertyChangeListener(JOptionPane.VALUE_PROPERTY, event -> {
-            Object value = event.getNewValue();
-            if (value == JOptionPane.UNINITIALIZED_VALUE) return;
-            dialog.dispose();
-            if (Integer.valueOf(JOptionPane.OK_OPTION).equals(value)) accept.run();
-        });
-        return dialog;
-    }
-
     /**
      * Disposes the dialog and removes the ESC key listeners.
      */
