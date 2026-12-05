@@ -5,7 +5,6 @@ package net.emustudio.emulib.ui;
 import net.emustudio.emulib.application.ui.GUI;
 
 import net.emustudio.emulib.ui.components.DialogBase;
-import net.emustudio.emulib.ui.components.ModelessDialog;
 import org.junit.After;
 import org.junit.Assume;
 import org.junit.Before;
@@ -85,19 +84,17 @@ public class GUIWindowLayoutTest {
     @Test(timeout = 10000)
     public void modelessDialogReusesTheWindowUntilItCloses() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            ModelessDialog handle = new ModelessDialog();
-            TestDialog first = new TestDialog(false);
+            TestDialog first = DialogBase.showModeless(null, () -> new TestDialog(false));
             window = first;
-            handle.show(() -> first);
-            handle.show(() -> { throw new AssertionError("Existing dialog was not reused"); });
+            assertSame(first, DialogBase.showModeless(first, () -> new TestDialog(false)));
             assertTrue(first.isShowing());
 
             first.dispose();
-            TestDialog reopened = new TestDialog(false);
+            TestDialog reopened = DialogBase.showModeless(first, () -> new TestDialog(false));
             window = reopened;
-            handle.show(() -> reopened);
+            assertNotSame(first, reopened);
             assertTrue(reopened.isShowing());
-            handle.close();
+            DialogBase.disposeOnEdt(reopened);
             assertFalse(reopened.isDisplayable());
         });
     }
