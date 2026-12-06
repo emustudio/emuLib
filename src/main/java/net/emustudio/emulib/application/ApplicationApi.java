@@ -5,10 +5,8 @@ package net.emustudio.emulib.application;
 import net.emustudio.emulib.application.ui.Dialogs;
 import net.emustudio.emulib.application.annotations.MemoryAnnotations;
 import net.emustudio.emulib.application.ui.GUI;
-import net.emustudio.emulib.plugin.cpu.CPU;
 
 import javax.annotation.concurrent.ThreadSafe;
-import java.util.concurrent.CompletableFuture;
 
 /**
  * emuStudio application API.
@@ -17,7 +15,13 @@ import java.util.concurrent.CompletableFuture;
  */
 @SuppressWarnings("unused")
 @ThreadSafe
-public interface ApplicationApi extends MachineControl {
+public interface ApplicationApi {
+
+    /**
+     * Returns controls for the virtual computer. Commands are available after initialization
+     * and until shutdown begins.
+     */
+    MachineControl getMachineControl();
 
     /**
      * Returns the active computer's live annotations, or null when unavailable.
@@ -79,6 +83,11 @@ public interface ApplicationApi extends MachineControl {
      */
     ApplicationApi UNAVAILABLE = new ApplicationApi() {
         @Override
+        public MachineControl getMachineControl() {
+            return MachineControl.UNAVAILABLE;
+        }
+
+        @Override
         public MemoryAnnotations getAnnotations() {
             return null;
         }
@@ -105,55 +114,6 @@ public interface ApplicationApi extends MachineControl {
         @Override
         public int getProgramLocation() {
             return 0;
-        }
-
-        @Override
-        public CPU.RunState getRunState() {
-            return null;
-        }
-
-        @Override
-        public boolean isBusy() {
-            return false;
-        }
-
-        @Override
-        public boolean isTimedRunning() {
-            return false;
-        }
-
-        @Override
-        public CompletableFuture<CPU.RunState> start() {
-            return unavailableCommand();
-        }
-
-        @Override
-        public CompletableFuture<CPU.RunState> pause() {
-            return unavailableCommand();
-        }
-
-        @Override
-        public CompletableFuture<CPU.RunState> step() {
-            return unavailableCommand();
-        }
-
-        @Override
-        public CompletableFuture<CPU.RunState> resetCpuOnly(int location) {
-            return unavailableCommand();
-        }
-
-        @Override
-        public CompletableFuture<Void> clearDevices() {
-            return unavailableCommand();
-        }
-
-        @Override
-        public CompletableFuture<Void> mutate(Runnable mutation) {
-            return unavailableCommand();
-        }
-
-        private <T> CompletableFuture<T> unavailableCommand() {
-            return CompletableFuture.failedFuture(new IllegalStateException("Machine control is unavailable"));
         }
     };
 }

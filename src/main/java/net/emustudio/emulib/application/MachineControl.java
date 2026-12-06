@@ -10,7 +10,7 @@ import java.util.concurrent.CompletableFuture;
 /**
  * Controls CPU execution and schedules device operations on a virtual computer.
  *
- * <p>Plugins access these controls through their {@link ApplicationApi}. The controls are available
+ * <p>Plugins access these controls through their {@link ApplicationApi#getMachineControl()}. Commands are accepted
  * after the virtual computer finishes initialization and until shutdown begins.
  *
  * <p>Commands run asynchronously. A command's future completes exceptionally if the host rejects
@@ -20,6 +20,59 @@ import java.util.concurrent.CompletableFuture;
  */
 @ThreadSafe
 public interface MachineControl {
+
+    /** Control for an unavailable virtual computer. */
+    MachineControl UNAVAILABLE = new MachineControl() {
+        @Override
+        public CPU.RunState getRunState() {
+            return null;
+        }
+
+        @Override
+        public boolean isBusy() {
+            return false;
+        }
+
+        @Override
+        public boolean isTimedRunning() {
+            return false;
+        }
+
+        @Override
+        public CompletableFuture<CPU.RunState> start() {
+            return unavailableCommand();
+        }
+
+        @Override
+        public CompletableFuture<CPU.RunState> pause() {
+            return unavailableCommand();
+        }
+
+        @Override
+        public CompletableFuture<CPU.RunState> step() {
+            return unavailableCommand();
+        }
+
+        @Override
+        public CompletableFuture<CPU.RunState> resetCpu(int location) {
+            return unavailableCommand();
+        }
+
+        @Override
+        public CompletableFuture<Void> resetDevices() {
+            return unavailableCommand();
+        }
+
+        @Override
+        public CompletableFuture<Void> mutate(Runnable mutation) {
+            return unavailableCommand();
+        }
+
+        private <T> CompletableFuture<T> unavailableCommand() {
+            return CompletableFuture.failedFuture(new IllegalStateException("Machine control is unavailable"));
+        }
+    };
+
     /**
      * Reports the CPU execution state published by the host.
      *
@@ -74,14 +127,14 @@ public interface MachineControl {
      * @param location the instruction address to use after reset
      * @return a future that completes with {@link CPU.RunState#STATE_STOPPED_BREAK} after the reset
      */
-    CompletableFuture<CPU.RunState> resetCpuOnly(int location);
+    CompletableFuture<CPU.RunState> resetCpu(int location);
 
     /**
      * Resets all configured devices. The virtual computer must be idle with CPU execution paused.
      *
      * @return a future that completes when the device resets finish
      */
-    CompletableFuture<Void> clearDevices();
+    CompletableFuture<Void> resetDevices();
 
     /**
      * Runs a device operation on the virtual computer's execution worker. The virtual computer must
