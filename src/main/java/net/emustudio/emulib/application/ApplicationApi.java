@@ -5,6 +5,7 @@ package net.emustudio.emulib.application;
 import net.emustudio.emulib.application.ui.Dialogs;
 import net.emustudio.emulib.application.annotations.MemoryAnnotations;
 import net.emustudio.emulib.application.ui.GUI;
+
 import javax.annotation.concurrent.ThreadSafe;
 
 /**
@@ -16,7 +17,15 @@ import javax.annotation.concurrent.ThreadSafe;
 @ThreadSafe
 public interface ApplicationApi {
 
-    /** Returns the active computer's live annotations, or null when unavailable. */
+    /**
+     * Returns controls for the virtual computer. Commands are available after initialization
+     * and until shutdown begins.
+     */
+    MachineControl getMachineControl();
+
+    /**
+     * Returns the active computer's live annotations, or null when unavailable.
+     */
     MemoryAnnotations getAnnotations();
 
     /**
@@ -70,16 +79,41 @@ public interface ApplicationApi {
     int getProgramLocation();
 
     /**
-     * Unavailable API; all services are null. Useful for creating plugins outside emuStudio (e.g. tests, listing).
+     * Unavailable API for creating plugins outside emuStudio, such as in tests.
      */
     ApplicationApi UNAVAILABLE = new ApplicationApi() {
-        // @formatter:off
-        @Override public MemoryAnnotations getAnnotations() { return null; }
-        @Override public ContextPool getContextPool() { return null; }
-        @Override public Dialogs getDialogs() { return null; }
-        @Override public GUI getGUI() { return null; }
-        @Override public void setProgramLocation(int location) { }
-        @Override public int getProgramLocation() { return 0; }
-        // @formatter:on
+        @Override
+        public MachineControl getMachineControl() {
+            return MachineControl.UNAVAILABLE;
+        }
+
+        @Override
+        public MemoryAnnotations getAnnotations() {
+            return null;
+        }
+
+        @Override
+        public ContextPool getContextPool() {
+            return null;
+        }
+
+        @Override
+        public Dialogs getDialogs() {
+            return null;
+        }
+
+        @Override
+        public GUI getGUI() {
+            return null;
+        }
+
+        @Override
+        public void setProgramLocation(int location) {
+        }
+
+        @Override
+        public int getProgramLocation() {
+            return 0;
+        }
     };
 }
