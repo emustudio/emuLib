@@ -38,6 +38,4 @@ public class AbstractCPUStub extends AbstractCPU {
     @Override public int getAddressSpaceSize() { return 256; }
     @Override public Decoder getDecoder() { return null; }
     @Override public void initialize() { }
-    @Override public String getTitle() { return "title"; }
-    @Override public String getDescription() { return "CPU stub"; }
 }

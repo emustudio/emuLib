@@ -16,7 +16,7 @@ import java.util.concurrent.CompletableFuture;
  * Each plugin must meet several requirements:
  * <p>
  * - this interface, or its derivative, must be implemented by one and only one class (so-called "root class")
- * - the plugin JAR declares the root class and plugin type in {@value PluginDescriptor#RESOURCE}
+ * - the plugin JAR declares the root class, type, and metadata in {@value PluginDescriptor#RESOURCE}
  * - the root class has to have single constructor with 3 parameters (see below).
  * <p>
  * The constructor signature has to look like this:
@@ -43,6 +43,20 @@ import java.util.concurrent.CompletableFuture;
  */
 @SuppressWarnings("unused")
 public interface Plugin {
+
+    /**
+     * Returns the descriptor declared by this plugin's root class.
+     *
+     * @return the plugin descriptor
+     * @throws IllegalStateException if the root class has no valid descriptor
+     * @see PluginDescriptor#forClass(Class)
+     */
+    default PluginDescriptor getPluginDescriptor() {
+        Class<?> pluginClass = getClass();
+        return PluginDescriptor.forClass(pluginClass).orElseThrow(() ->
+                new IllegalStateException("Missing or invalid " + PluginDescriptor.RESOURCE + " for "
+                        + pluginClass.getName()));
+    }
 
     /**
      * Initialize plugin.
@@ -100,51 +114,6 @@ public interface Plugin {
      */
     default boolean isShowSettingsSupported() {
         return false;
-    }
-
-    /**
-     * Get the runtime title of this plugin. Defaults to the title in the plugin descriptor.
-     *
-     * @return run-time title of the plugin
-     */
-    default String getTitle() {
-        return PluginDescriptor.forClass(getClass()).map(PluginDescriptor::title).orElseGet(getClass()::getSimpleName);
-    }
-
-    /**
-     * Get the short description from the plugin descriptor.
-     *
-     * @return plugin description
-     */
-    default String getDescription() {
-        return PluginDescriptor.forClass(getClass()).map(PluginDescriptor::description).orElse("");
-    }
-
-    /**
-     * Get the plugin's user documentation URL from the plugin descriptor.
-     *
-     * @return documentation URL, or an empty string if none is available
-     */
-    default String getDocumentationUrl() {
-        return PluginDescriptor.forClass(getClass()).map(PluginDescriptor::documentationUrl).orElse("");
-    }
-
-    /**
-     * Get the version from the plugin descriptor. Missing version metadata returns {@code "(unknown)"}.
-     *
-     * @return version string
-     */
-    default String getVersion() {
-        return PluginDescriptor.forClass(getClass()).map(PluginDescriptor::version).orElse("(unknown)");
-    }
-
-    /**
-     * Get the copyright text from the plugin descriptor. Missing copyright metadata returns {@code "(unknown)"}.
-     *
-     * @return copyright string
-     */
-    default String getCopyright() {
-        return PluginDescriptor.forClass(getClass()).map(PluginDescriptor::copyright).orElse("(unknown)");
     }
 
     /**
