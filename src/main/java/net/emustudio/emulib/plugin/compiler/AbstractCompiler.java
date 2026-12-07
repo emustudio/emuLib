@@ -3,6 +3,7 @@
 package net.emustudio.emulib.plugin.compiler;
 
 import net.emustudio.emulib.plugin.AbstractPlugin;
+import net.emustudio.emulib.plugin.PluginDescriptor;
 import net.emustudio.emulib.application.ApplicationApi;
 import net.emustudio.emulib.io.FileType;
 import net.emustudio.emulib.application.settings.PluginSettings;
@@ -17,7 +18,7 @@ import java.util.concurrent.CopyOnWriteArraySet;
 /**
  * Compiler base. Implements listeners and the compilation workflow:
  * <ol>
- *     <li>listeners are notified about the start; title and version are reported</li>
+ *     <li>listeners are notified about the start; the descriptor's title and version are reported</li>
  *     <li>output path is resolved (replacing source file extension by {@link #getOutputExtension()})</li>
  *     <li>{@link #compile(Path, Path)} is called; {@link CompileException} or any other exception is reported
  *     as an error</li>
@@ -60,7 +61,8 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
     public final void compile(Path inputPath, Optional<Path> outputPath) {
         listeners.forEach(CompilerListener::onStart);
         try {
-            info(getTitle() + ", version " + getVersion());
+            PluginDescriptor descriptor = getPluginDescriptor();
+            info(descriptor.title() + ", version " + descriptor.version());
             compile(inputPath, outputPath.orElseGet(
                     () -> FileType.replaceExtension(inputPath, getSourceFileTypes(), getOutputExtension())));
         } catch (CompileException e) {
@@ -145,7 +147,7 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
                         "\t--help, -h\t: this help");
                 return 0;
             } else if (arg.equals("--version") || arg.equals("-v")) {
-                System.out.println(compiler.getVersion());
+                System.out.println(compiler.getPluginDescriptor().version());
                 return 0;
             } else {
                 break;

@@ -16,8 +16,11 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
-public class PluginTest {
+public class PluginDescriptorTest {
     private static final String DOCUMENTATION_URL = "https://example.org/plugin-guide";
 
     @Rule
@@ -32,20 +35,23 @@ public class PluginTest {
         writePluginJar(otherJar, OtherMetadataPlugin.class, "title = \"Other JAR\"\nversion = \"9.8.7\"\ncopyright = \"© Two\"\n");
         URL[] jars = {otherJar.toUri().toURL(), ownJar.toUri().toURL()};
         try (var loader = new URLClassLoader(jars, Plugin.class.getClassLoader()) {
-            Plugin loadFixture(Class<? extends Plugin> type) throws ReflectiveOperationException {
-                return (Plugin) findClass(type.getName()).getConstructor().newInstance();
+            Class<?> loadFixture(Class<? extends Plugin> type) throws ClassNotFoundException {
+                return findClass(type.getName());
             }
         }) {
-            Plugin plugin = loader.loadFixture(MetadataPlugin.class);
-            Plugin other = loader.loadFixture(OtherMetadataPlugin.class);
-            assertEquals("Documented plugin", plugin.getTitle());
-            assertEquals("Purpose", plugin.getDescription());
-            assertEquals(DOCUMENTATION_URL, plugin.getDocumentationUrl());
-            assertEquals("1.2.3", plugin.getVersion());
-            assertEquals("© One", plugin.getCopyright());
-            assertEquals("Other JAR", other.getTitle());
-            assertEquals("9.8.7", other.getVersion());
-            assertEquals("© Two", other.getCopyright());
+            Class<?> pluginClass = loader.loadFixture(MetadataPlugin.class);
+            PluginDescriptor plugin = PluginDescriptor.forClass(pluginClass).orElseThrow();
+            PluginDescriptor other = PluginDescriptor.forClass(loader.loadFixture(OtherMetadataPlugin.class)).orElseThrow();
+            Plugin instance = (Plugin) pluginClass.getConstructor().newInstance();
+            assertSame(plugin, instance.getPluginDescriptor());
+            assertEquals("Documented plugin", plugin.title());
+            assertEquals("Purpose", plugin.description());
+            assertEquals(DOCUMENTATION_URL, plugin.documentationUrl());
+            assertEquals("1.2.3", plugin.version());
+            assertEquals("© One", plugin.copyright());
+            assertEquals("Other JAR", other.title());
+            assertEquals("9.8.7", other.version());
+            assertEquals("© Two", other.copyright());
         }
     }
 
@@ -64,28 +70,9 @@ public class PluginTest {
     }
 
     @Test
-    public void missingMetadataReturnsTheDefaultValues() {
-        Plugin plugin = new MetadataPlugin();
-        assertEquals("", plugin.getDocumentationUrl());
-        assertEquals("(unknown)", plugin.getVersion());
-        assertEquals("(unknown)", plugin.getCopyright());
-    }
-
-    @Test
-    public void testMetadataCanBeOverridden() {
-        Plugin plugin = new Plugin() {
-            @Override
-            public String getVersion() {
-                return "custom version";
-            }
-
-            @Override
-            public String getCopyright() {
-                return "custom copyright";
-            }
-        };
-        assertEquals("custom version", plugin.getVersion());
-        assertEquals("custom copyright", plugin.getCopyright());
+    public void classWithoutADescriptorHasNoMetadata() {
+        assertTrue(PluginDescriptor.forClass(MetadataPlugin.class).isEmpty());
+        assertThrows(IllegalStateException.class, new MetadataPlugin()::getPluginDescriptor);
     }
 
     public static final class MetadataPlugin implements Plugin {

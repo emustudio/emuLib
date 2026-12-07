@@ -74,10 +74,9 @@ public class AbstractCPUTest {
     }
 
     @Test
-    public void metadataDoesNotNeedExecutionInfrastructure() {
+    public void capabilitiesDoNotNeedExecutionInfrastructure() {
         AbstractCPUStub cpu = new AbstractCPUStub(createNiceMock(ApplicationApi.class), createNiceMock(PluginSettings.class));
 
-        assertEquals("title", cpu.getTitle());
         assertFalse(cpu.isShowSettingsSupported());
         assertTrue(cpu.isAutomationSupported());
     }

@@ -27,4 +27,9 @@ public abstract class AbstractPlugin implements Plugin {
         this.applicationApi = Objects.requireNonNull(applicationApi);
         this.settings = Objects.requireNonNull(settings);
     }
+
+    @Override
+    public final PluginDescriptor getPluginDescriptor() {
+        return Plugin.super.getPluginDescriptor();
+    }
 }
