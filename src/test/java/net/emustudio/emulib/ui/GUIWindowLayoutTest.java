@@ -12,7 +12,6 @@ import org.junit.Test;
 
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.KeyListener;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -84,18 +83,13 @@ public class GUIWindowLayoutTest {
     }
 
     @Test(timeout = 10000)
-    public void disposingFromAWorkerRemovesKeyListenersOnTheEdt() throws Exception {
+    public void disposingFromAWorkerRemovesThePeerOnTheEdt() throws Exception {
         AtomicReference<Boolean> removedOnEdt = new AtomicReference<>();
         SwingUtilities.invokeAndWait(() -> {
-            JLabel content = new JLabel("Content") {
-                @Override public synchronized void removeKeyListener(KeyListener listener) {
-                    removedOnEdt.set(SwingUtilities.isEventDispatchThread());
-                    super.removeKeyListener(listener);
-                }
-            };
             window = new TestDialog(false) {
-                @Override protected JComponent initializeComponents() {
-                    return content;
+                @Override public void removeNotify() {
+                    removedOnEdt.set(SwingUtilities.isEventDispatchThread());
+                    super.removeNotify();
                 }
             };
             window.setVisible(true);

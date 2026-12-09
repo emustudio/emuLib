@@ -11,6 +11,7 @@ import java.util.Objects;
 
 /**
  * Combo box model keeping the 10 most recently added items, most recent first.
+ * Access the model on the Swing event dispatch thread when it is attached to a component.
  * <p>
  * The first added item becomes selected; later additions do not change the selection.
  *
@@ -30,17 +31,22 @@ public class CachedComboBoxModel<T> extends AbstractListModel<T> implements Comb
      * @throws NullPointerException if the item is null
      */
     public void add(T item) {
-        boolean known = items.remove(Objects.requireNonNull(item));
-        items.add(0, item);
-        if (items.size() > LIMIT) {
-            items.remove(LIMIT);
-        } else if (!known) {
-            fireIntervalAdded(this, items.size() - 1, items.size() - 1);
+        int previousIndex = items.indexOf(Objects.requireNonNull(item));
+        if (previousIndex >= 0) {
+            items.remove(previousIndex);
+            items.add(0, item);
+            fireContentsChanged(this, 0, previousIndex);
+        } else {
+            if (items.size() == LIMIT) {
+                items.remove(LIMIT - 1);
+                fireIntervalRemoved(this, LIMIT - 1, LIMIT - 1);
+            }
+            items.add(0, item);
+            fireIntervalAdded(this, 0, 0);
         }
         if (selected == null) {
             setSelectedItem(item);
         }
-        fireContentsChanged(this, 0, items.size() - 1);
     }
 
     @Override

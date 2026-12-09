@@ -7,12 +7,11 @@ import net.emustudio.emulib.application.ui.GUI;
 import javax.annotation.concurrent.NotThreadSafe;
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.KeyAdapter;
+import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
-import java.awt.event.KeyListener;
 
 /**
- * Base class for emuStudio dialogs.
+ * Base class for emuStudio dialogs. Construct, show and hide dialogs on the Swing event dispatch thread.
  * <p>
  * Subclasses implement {@link #initializeComponents()} and call {@link #buildContent()} as the last statement
  * of their constructor. The dialog is packed, centered on its parent, disposed on close, and closed by ESC
@@ -20,17 +19,6 @@ import java.awt.event.KeyListener;
  */
 @NotThreadSafe
 public abstract class DialogBase extends JDialog {
-
-    // Primary ESC handler: key listeners run before component key bindings, so ESC is caught before
-    // e.g. JTable's "cancel" or JSpinner's "reset-field-edit" consumes it.
-    private final KeyListener escapeKeyListener = new KeyAdapter() {
-        @Override
-        public void keyPressed(KeyEvent e) {
-            if (e.getKeyCode() == KeyEvent.VK_ESCAPE && closeOnEscape()) {
-                e.consume();
-            }
-        }
-    };
 
     /**
      * @param parent parent window; {@code null} uses the shared Swing owner frame
@@ -43,31 +31,37 @@ public abstract class DialogBase extends JDialog {
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         GUI.relayoutOnShow(this);
 
-        // Fallback ESC handler for dialogs without focusable components; fires even when nothing has focus.
-        getRootPane().registerKeyboardAction(e -> closeOnEscape(),
-                KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        JRootPane root = getRootPane();
+        root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "close");
+        root.getActionMap().put("close", new AbstractAction() {
+            @Override
+            public boolean isEnabled() {
+                return shouldCloseOnEscape();
+            }
+
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                if (isEnabled()) {
+                    dispose();
+                }
+            }
+        });
     }
 
     /**
-     * Disposes the dialog and removes the ESC key listeners. Calls from outside the EDT queue disposal on the EDT.
+     * Disposes the dialog. Calls from outside the EDT queue disposal on the EDT.
      */
     @Override
     public void dispose() {
         if (SwingUtilities.isEventDispatchThread()) {
-            disposeDialog();
+            super.dispose();
         } else {
-            SwingUtilities.invokeLater(this::disposeDialog);
+            SwingUtilities.invokeLater(super::dispose);
         }
-    }
-
-    private void disposeDialog() {
-        GUI.removeKeyListenerRecursively(this, escapeKeyListener);
-        super.dispose();
     }
 
     /**
      * Shows or hides the dialog. Showing a visible modeless dialog brings it to the front.
-     * Showing a disposed dialog restores ESC key listeners removed by {@link #dispose()}.
      *
      * @param visible whether to show the dialog
      */
@@ -76,9 +70,6 @@ public abstract class DialogBase extends JDialog {
         if (visible && !isModal() && isVisible()) {
             toFront();
             return;
-        }
-        if (visible) {
-            GUI.addKeyListenerRecursively(this, escapeKeyListener);
         }
         super.setVisible(visible);
     }
@@ -93,7 +84,7 @@ public abstract class DialogBase extends JDialog {
     }
 
     /**
-     * Adds content from {@link #initializeComponents()}, packs and centers the dialog, and installs ESC handling.
+     * Adds content from {@link #initializeComponents()}, packs and centers the dialog.
      * Must be the last statement of the subclass constructor.
      */
     protected void buildContent() {
@@ -106,19 +97,10 @@ public abstract class DialogBase extends JDialog {
             pack();
         }
         setLocationRelativeTo(getParent());
-        GUI.addKeyListenerRecursively(this, escapeKeyListener);
     }
 
     /**
      * @return main content component, or {@code null} for an empty dialog
      */
     protected abstract JComponent initializeComponents();
-
-    private boolean closeOnEscape() {
-        boolean close = shouldCloseOnEscape();
-        if (close) {
-            dispose();
-        }
-        return close;
-    }
 }
