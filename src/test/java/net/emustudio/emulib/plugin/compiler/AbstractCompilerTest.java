@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 
 public class AbstractCompilerTest {
 
@@ -83,6 +84,17 @@ public class AbstractCompilerTest {
     public void testGivenOutputPathIsUsed() {
         compiler.compile(Path.of("program.asm"), Optional.of(Path.of("out.bin")));
         assertEquals(Path.of("out.bin"), compiler.output);
+    }
+
+    @Test
+    public void explicitFormatReportsAnErrorForACompilerWithoutSelectableOutput() {
+        Path source = Path.of("program.asm");
+
+        compiler.compile(source, Optional.empty(), Compiler.OutputFormat.BIN);
+
+        assertNull(compiler.output);
+        assertEquals(List.of("start", "INFO:title, version 1.0",
+                "ERROR:Compiler does not support output format BIN", "finish"), events);
     }
 
     @Test

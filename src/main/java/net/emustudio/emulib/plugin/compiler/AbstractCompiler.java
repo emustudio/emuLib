@@ -11,6 +11,7 @@ import net.emustudio.emulib.application.settings.PluginSettings;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
@@ -57,14 +58,52 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
      */
     protected abstract String getOutputExtension();
 
+    /**
+     * Selects an output format for the call. A configured format can be used when the caller
+     * makes no request. Returning empty uses the compiler's original output workflow.
+     *
+     * @param requestedFormat format explicitly requested by the caller
+     * @return effective format, if selected
+     */
+    protected Optional<OutputFormat> selectOutputFormat(Optional<OutputFormat> requestedFormat) {
+        return requestedFormat;
+    }
+
+    /**
+     * Compiles to a resolved path with the selected format. The default reports an unsupported format.
+     *
+     * @param input input file path
+     * @param output resolved output file path
+     * @param format effective format
+     * @throws IOException if the input cannot be read or the output cannot be written
+     */
+    protected void compile(Path input, Path output, OutputFormat format) throws IOException {
+        error("Compiler does not support output format " + format);
+    }
+
     @Override
     public final void compile(Path inputPath, Optional<Path> outputPath) {
+        compileWithFormat(inputPath, outputPath, Optional.empty());
+    }
+
+    @Override
+    public final void compile(Path inputPath, Optional<Path> outputPath, OutputFormat format) {
+        compileWithFormat(inputPath, outputPath, Optional.of(Objects.requireNonNull(format)));
+    }
+
+    private void compileWithFormat(Path inputPath, Optional<Path> outputPath, Optional<OutputFormat> requestedFormat) {
         listeners.forEach(CompilerListener::onStart);
         try {
             PluginDescriptor descriptor = getPluginDescriptor();
             info(descriptor.title() + ", version " + descriptor.version());
-            compile(inputPath, outputPath.orElseGet(
-                    () -> FileType.replaceExtension(inputPath, getSourceFileTypes(), getOutputExtension())));
+            Optional<OutputFormat> format = selectOutputFormat(requestedFormat);
+            Path output = outputPath.orElseGet(() -> FileType.replaceExtension(inputPath, getSourceFileTypes(),
+                    format.map(OutputFormat::extension).orElseGet(this::getOutputExtension)));
+            if (format.isPresent()) {
+                compile(inputPath, output, format.get());
+            } else {
+                compile(inputPath, output);
+            }
         } catch (CompileException e) {
             error(e.position, e.getMessage());
         } catch (Exception e) {

@@ -8,6 +8,7 @@ import net.emustudio.emulib.io.FileType;
 import javax.annotation.concurrent.Immutable;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -18,6 +19,27 @@ import java.util.Optional;
  * Compilers usually extend {@link AbstractCompiler}.
  */
 public interface Compiler extends Plugin {
+
+    /** Output formats that a compiler may let the caller select for one compilation. */
+    enum OutputFormat {
+        HEX("hex"), BIN("bin"), TAP("tap"), TZX("tzx"), PRL("rsx");
+
+        private final String extension;
+
+        OutputFormat(String extension) {
+            this.extension = extension;
+        }
+
+        /** Returns the default extension, without a dot. */
+        public String extension() {
+            return extension;
+        }
+
+        /** Parses a format name without regard to case. */
+        public static OutputFormat parse(String name) {
+            return valueOf(name.toUpperCase(Locale.ROOT));
+        }
+    }
 
     /**
      * Adds compiler listener.
@@ -43,6 +65,19 @@ public interface Compiler extends Plugin {
      * @param outputPath optional output file path
      */
     void compile(Path inputPath, Optional<Path> outputPath);
+
+    /**
+     * Compiles in the requested format for this call without changing compiler settings.
+     * A supplied output path is used as given. If the compiler cannot produce the requested format,
+     * it reports a compilation error or throws {@link UnsupportedOperationException}.
+     *
+     * @param inputPath source file
+     * @param outputPath optional output file path
+     * @param format requested output format
+     */
+    default void compile(Path inputPath, Optional<Path> outputPath, OutputFormat format) {
+        throw new UnsupportedOperationException("Compiler does not support output format " + format);
+    }
 
     /**
      * Creates a lexical analyzer.
