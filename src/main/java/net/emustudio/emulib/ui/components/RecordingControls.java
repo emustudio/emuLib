@@ -50,6 +50,7 @@ public final class RecordingControls {
     /**
      * Starts creating a recording in the background. Call on the Swing event dispatch thread.
      * The factory runs on a worker and the callback attaches capture on the event dispatch thread.
+     * If the callback throws, the session is discarded in the background.
      */
     public void start(SessionFactory createSession, Consumer<RecordingSession> attach) {
         discardPendingStart = false;
@@ -69,21 +70,38 @@ public final class RecordingControls {
                         stop(session, false);
                         return;
                     }
-                    attach.accept(session);
-                    recordingStarted();
-                    button.setEnabled(true);
+                    attachRecording(session, attach);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     resetButton();
                 } catch (ExecutionException e) {
                     resetButton();
-                    LOGGER.error("Could not start recording", e.getCause());
-                    if (!discardPendingStart) {
-                        dialogs.showError("Could not start recording. See the log file for details.", "Recording");
-                    }
+                    reportStartFailure(e.getCause());
                 }
             }
         }.execute();
+    }
+
+    private void attachRecording(RecordingSession session, Consumer<RecordingSession> attach) {
+        try {
+            attach.accept(session);
+        } catch (RuntimeException | Error failure) {
+            stop(session, false);
+            if (failure instanceof Error) {
+                throw (Error) failure;
+            }
+            reportStartFailure(failure);
+            return;
+        }
+        recordingStarted();
+        button.setEnabled(true);
+    }
+
+    private void reportStartFailure(Throwable failure) {
+        LOGGER.error("Could not start recording", failure);
+        if (!discardPendingStart) {
+            dialogs.showError("Could not start recording. See the log file for details.", "Recording");
+        }
     }
 
     /**

@@ -104,6 +104,35 @@ public class RecordingControlsTest {
     }
 
     @Test
+    public void failedAttachmentDiscardsTheSessionAndRestoresTheRecordButton() throws Exception {
+        dialogs.showError("Could not start recording. See the log file for details.", "Recording");
+        replay(dialogs);
+
+        WindowControls window = new WindowControls();
+        CountDownLatch finished = new CountDownLatch(1);
+        try (RecordingSession session = new RecordingSession(32, 32, 1, 60, 48000)) {
+            SwingUtilities.invokeAndWait(() -> {
+                window.button.addPropertyChangeListener("enabled", event -> {
+                    if (window.button.isEnabled()) {
+                        finished.countDown();
+                    }
+                });
+                window.controls.start(() -> session, recording -> {
+                    throw new IllegalStateException("Could not attach capture");
+                });
+            });
+
+            assertTrue("Recording worker did not finish", finished.await(10, TimeUnit.SECONDS));
+            assertFalse(session.captureVideo(new BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB)));
+            SwingUtilities.invokeAndWait(() -> {
+                assertSame(window.recordIcon, window.button.getIcon());
+                assertEquals("Start video recording", window.button.getToolTipText());
+            });
+        }
+        verify(dialogs);
+    }
+
+    @Test
     public void failedSaveReportsErrorAndKeepsSaveDirectory() throws Exception {
         Path target = folder.newFolder().toPath().resolve("capture.mp4");
         expect(chooseFile(INITIAL_DIRECTORY)).andReturn(Optional.of(target));
