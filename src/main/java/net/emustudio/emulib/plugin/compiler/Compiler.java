@@ -94,6 +94,13 @@ public interface Compiler extends Plugin {
     List<FileType> getSourceFileTypes();
 
     /**
+     * Output file types in preferred order. The first type is the default, and the first
+     * extension of each type is preferred when deriving an output filename.
+     * @return the supported output file types
+     */
+    List<FileType> getOutputFileTypes();
+
+    /**
      * Determine if automation is supported.
      *
      * @return true by default
