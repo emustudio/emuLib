@@ -47,6 +47,11 @@ public class AbstractCompilerTest {
             return List.of(new FileType("Assembler", "asm"));
         }
 
+        @Override
+        public List<FileType> getOutputFileTypes() {
+            return List.of(new FileType("Intel HEX", getOutputExtension()));
+        }
+
     }
 
     private final TestCompiler compiler = new TestCompiler(0, ApplicationApi.UNAVAILABLE, PluginSettings.UNAVAILABLE);
