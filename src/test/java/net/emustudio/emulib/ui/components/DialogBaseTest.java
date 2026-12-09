@@ -5,21 +5,44 @@ package net.emustudio.emulib.ui.components;
 import org.junit.After;
 import org.junit.Assume;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TestRule;
+import org.junit.runners.model.Statement;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.*;
 
 public class DialogBaseTest {
+    @Rule
+    public TestRule onEdt = (test, description) -> new Statement() {
+        @Override
+        public void evaluate() throws Throwable {
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+            SwingUtilities.invokeAndWait(() -> {
+                try {
+                    test.evaluate();
+                } catch (Throwable error) {
+                    failure.set(error);
+                }
+            });
+            if (failure.get() != null) {
+                throw failure.get();
+            }
+        }
+    };
+
     private TestDialog dialog;
 
     private static class TestDialog extends DialogBase {
         private final JComponent content;
         private final boolean closeOnEscape;
-        private int disposeCount;
 
         TestDialog(Window parent, boolean modal, JComponent content, boolean closeOnEscape) {
             super(parent, "Test Dialog", modal);
@@ -38,11 +61,6 @@ public class DialogBaseTest {
             return closeOnEscape;
         }
 
-        @Override
-        public void dispose() {
-            disposeCount++;
-            super.dispose();
-        }
     }
 
     @Before
@@ -108,86 +126,48 @@ public class DialogBaseTest {
     }
 
     @Test
-    public void testEscKeyListenerIsRegisteredOnWholeHierarchyOnce() {
-        JPanel content = new JPanel();
-        JPanel nested = new JPanel();
-        JButton button = new JButton("Click");
-        nested.add(button);
-        content.add(nested);
-        createDialog(content);
-        int count = keyListenerCount(button);
-
-        dialog.buildContent();
-
-        assertTrue(keyListenerCount(content) > 0);
-        assertTrue(keyListenerCount(nested) > 0);
-        assertTrue(count > 0);
-        assertEquals(count, keyListenerCount(button));
-    }
-
-    @Test
-    public void testDisposeRemovesAndShowingRestoresKeyListeners() throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-            JButton button = new JButton("Test");
-            JPanel content = new JPanel();
-            content.add(button);
-            createDialog(content);
-            int initialCount = keyListenerCount(button);
-
-            dialog.dispose();
-            int afterDispose = keyListenerCount(button);
-            assertTrue(afterDispose < initialCount);
-
-            dialog.setVisible(false);
-            assertEquals(afterDispose, keyListenerCount(button));
-
-            dialog.setVisible(true);
-            assertEquals(initialCount, keyListenerCount(button));
-            dialog.setVisible(false);
-        });
-    }
-
-    @Test
-    public void testEscapeKeyListenerClosesDialog() {
-        JButton button = new JButton("Test");
-        JPanel content = new JPanel();
-        content.add(button);
-        createDialog(content);
-        KeyEvent esc = new KeyEvent(button, KeyEvent.KEY_PRESSED, 0, 0, KeyEvent.VK_ESCAPE, KeyEvent.CHAR_UNDEFINED);
-
-        for (var listener : button.getKeyListeners()) {
-            listener.keyPressed(esc);
-        }
-
-        assertTrue(esc.isConsumed());
-        assertEquals(1, dialog.disposeCount);
-    }
-
-    @Test
-    public void testEscapeRootPaneBindingClosesDialog() {
+    public void testEscapeRootPaneBindingClosesDialogAfterEachShow() {
         createDialog(new JPanel());
 
-        escapeAction(dialog).actionPerformed(null);
-
-        assertEquals(1, dialog.disposeCount);
+        for (int show = 0; show < 2; show++) {
+            dialog.setVisible(true);
+            assertTrue(escapeAction(dialog).isEnabled());
+            escapeAction(dialog).actionPerformed(null);
+            assertFalse(dialog.isDisplayable());
+        }
     }
 
     @Test
     public void testEscapeDoesNotCloseWhenDisabled() {
         dialog = new TestDialog(null, false, new JPanel(), false);
+        dialog.setVisible(true);
 
-        escapeAction(dialog).actionPerformed(null);
+        assertFalse(escapeAction(dialog).isEnabled());
+        assertTrue(dialog.isShowing());
+    }
 
-        assertEquals(0, dialog.disposeCount);
+    @Test
+    public void testFocusedEscapeBindingTakesPrecedence() {
+        JTextField field = new JTextField();
+        AtomicBoolean handled = new AtomicBoolean();
+        field.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "reset");
+        field.getActionMap().put("reset", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                handled.set(true);
+            }
+        });
+        createDialog(field).setVisible(true);
+
+        assertTrue(SwingUtilities.processKeyBindings(new KeyEvent(field, KeyEvent.KEY_PRESSED, 0, 0,
+                KeyEvent.VK_ESCAPE, KeyEvent.CHAR_UNDEFINED)));
+        assertTrue(handled.get());
+        assertTrue(dialog.isShowing());
     }
 
     private static Action escapeAction(JDialog dialog) {
         Object binding = dialog.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
                 .get(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0));
         return dialog.getRootPane().getActionMap().get(binding);
-    }
-
-    private static int keyListenerCount(Component component) {
-        return component.getKeyListeners().length;
     }
 }

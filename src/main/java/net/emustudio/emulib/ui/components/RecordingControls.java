@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
+import java.util.function.Consumer;
 
 /**
  * Manages the recording button and save dialog for one display window.
@@ -32,6 +33,7 @@ public final class RecordingControls {
     private final Icon recordIcon;
     private final Icon stopIcon;
     private Path lastRecordingDirectory = Path.of(System.getProperty("user.dir"));
+    private boolean discardPendingStart;
 
     public RecordingControls(Dialogs dialogs, AbstractButton button, Icon recordIcon, Icon stopIcon) {
         this.dialogs = dialogs;
@@ -40,12 +42,81 @@ public final class RecordingControls {
         this.stopIcon = stopIcon;
     }
 
+    @FunctionalInterface
+    public interface SessionFactory {
+        RecordingSession create() throws IOException;
+    }
+
+    /**
+     * Starts creating a recording in the background. Call on the Swing event dispatch thread.
+     * The factory runs on a worker and the callback attaches capture on the event dispatch thread.
+     * If the callback throws, the session is discarded in the background.
+     */
+    public void start(SessionFactory createSession, Consumer<RecordingSession> attach) {
+        discardPendingStart = false;
+        button.setEnabled(false);
+        button.setToolTipText("Starting video recording...");
+        new SwingWorker<RecordingSession, Void>() {
+            @Override
+            protected RecordingSession doInBackground() throws IOException {
+                return createSession.create();
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    RecordingSession session = get();
+                    if (discardPendingStart) {
+                        stop(session, false);
+                        return;
+                    }
+                    attachRecording(session, attach);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    resetButton();
+                } catch (ExecutionException e) {
+                    resetButton();
+                    reportStartFailure(e.getCause());
+                }
+            }
+        }.execute();
+    }
+
+    private void attachRecording(RecordingSession session, Consumer<RecordingSession> attach) {
+        try {
+            attach.accept(session);
+        } catch (RuntimeException | Error failure) {
+            stop(session, false);
+            if (failure instanceof Error) {
+                throw (Error) failure;
+            }
+            reportStartFailure(failure);
+            return;
+        }
+        recordingStarted();
+        button.setEnabled(true);
+    }
+
+    private void reportStartFailure(Throwable failure) {
+        LOGGER.error("Could not start recording", failure);
+        if (!discardPendingStart) {
+            dialogs.showError("Could not start recording. See the log file for details.", "Recording");
+        }
+    }
+
     /**
      * Updates the button after capture starts on the Swing event dispatch thread.
      */
     public void recordingStarted() {
         button.setIcon(stopIcon);
         button.setToolTipText("Stop recording and save video");
+    }
+
+    /**
+     * Discards a session still being created when the window closes. Call on the event dispatch thread.
+     */
+    public void discardPendingStart() {
+        discardPendingStart = true;
     }
 
     /**
@@ -74,9 +145,7 @@ public final class RecordingControls {
 
             @Override
             protected void done() {
-                button.setIcon(recordIcon);
-                button.setToolTipText("Start video recording");
-                button.setEnabled(true);
+                resetButton();
                 try {
                     get();
                     target.map(Path::getParent).ifPresent(parent -> lastRecordingDirectory = parent);
@@ -90,5 +159,11 @@ public final class RecordingControls {
                 }
             }
         }.execute();
+    }
+
+    private void resetButton() {
+        button.setIcon(recordIcon);
+        button.setToolTipText("Start video recording");
+        button.setEnabled(true);
     }
 }

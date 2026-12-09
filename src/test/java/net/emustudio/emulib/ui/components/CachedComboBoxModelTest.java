@@ -6,6 +6,8 @@ import org.junit.Before;
 import org.junit.Test;
 
 import javax.swing.*;
+import javax.swing.event.ListDataEvent;
+import javax.swing.event.ListDataListener;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -66,6 +68,35 @@ public class CachedComboBoxModelTest {
         assertEquals(10, model.getSize()); // Should be limited to 10
         assertEquals("item14", model.getElementAt(0)); // Most recent
         assertEquals("item5", model.getElementAt(9)); // Oldest kept
+    }
+
+    @Test
+    public void testReportsEvictionAndInsertionAtTheirActualIndexes() {
+        for (int i = 0; i < 10; i++) {
+            model.add("item" + i);
+        }
+        List<String> events = new ArrayList<>();
+        model.addListDataListener(new ListDataListener() {
+            @Override
+            public void intervalAdded(ListDataEvent event) {
+                events.add("added " + event.getIndex0() + " " + model.getElementAt(event.getIndex0()));
+            }
+
+            @Override
+            public void intervalRemoved(ListDataEvent event) {
+                events.add("removed " + event.getIndex0() + " " + model.getSize());
+            }
+
+            @Override
+            public void contentsChanged(ListDataEvent event) {
+                events.add("changed " + event.getIndex0() + " " + event.getIndex1());
+            }
+        });
+
+        model.add("new");
+        model.add("item9");
+
+        assertEquals(List.of("removed 9 9", "added 0 new", "changed 0 1"), events);
     }
 
     @Test

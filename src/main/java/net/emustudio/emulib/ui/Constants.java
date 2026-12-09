@@ -23,16 +23,6 @@ public final class Constants {
      */
     public static final Color CPU_RUN_STATE_COLOR = new Color(0, 153, 51);
 
-    /**
-     * Table row color for even rows.
-     */
-    public static final Color TABLE_COLOR_ROW_EVEN = new Color(241, 245, 250);
-
-    /**
-     * Table row color for odd rows.
-     */
-    public static final Color TABLE_COLOR_ROW_ODD = Color.WHITE;
-
     private Constants() {
     }
 }

@@ -15,6 +15,9 @@ import java.util.Optional;
  * If GUI is enabled, the dialogs are shown on the screen. Otherwise, they are logged and read* methods return
  * empty values. Each method requires a title; initial values and base directories are nullable.
  * <p>
+ * The emuStudio GUI implementation runs dialogs on the Swing event dispatch thread.
+ * Calls wait for dismissal, so release any locks that the event dispatch thread may need before calling.
+ * <p>
  * Example: {@code dialogs.showError("Cannot open file", "Open file")}
  */
 @NotThreadSafe
