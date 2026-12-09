@@ -5,13 +5,19 @@ package net.emustudio.emulib.plugin.compiler;
 import net.emustudio.emulib.plugin.AbstractPlugin;
 import net.emustudio.emulib.plugin.PluginDescriptor;
 import net.emustudio.emulib.application.ApplicationApi;
-import net.emustudio.emulib.io.FileType;
+import net.emustudio.emulib.application.ContextPool;
+import net.emustudio.emulib.application.annotations.MemoryAnnotations;
 import net.emustudio.emulib.application.settings.PluginSettings;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 
@@ -19,7 +25,7 @@ import java.util.concurrent.CopyOnWriteArraySet;
  * Compiler base. Implements listeners and the compilation workflow:
  * <ol>
  *     <li>listeners are notified about the start; the descriptor's title and version are reported</li>
- *     <li>output path is resolved (replacing source file extension by {@link #getOutputExtension()})</li>
+ *     <li>the output path is resolved using the preferred output file type</li>
  *     <li>{@link #compile(Path, Path)} is called; {@link CompileException} or any other exception is reported
  *     as an error</li>
  *     <li>listeners are notified about the finish</li>
@@ -27,6 +33,8 @@ import java.util.concurrent.CopyOnWriteArraySet;
  */
 public abstract class AbstractCompiler extends AbstractPlugin implements Compiler {
     private final Set<CompilerListener> listeners = new CopyOnWriteArraySet<>();
+    private AbstractCompilerContext compilerContext;
+    private Build build;
 
     /**
      * Creates new instance.
@@ -50,28 +58,57 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
      */
     protected abstract void compile(Path input, Path output) throws Exception;
 
-    /**
-     * Output file extension (without dot), used when output path is not given.
-     *
-     * @return output file extension, e.g. "hex"
-     */
-    protected abstract String getOutputExtension();
+    /** Registers the optional context with the default implementation. */
+    protected final void registerCompilerContext() {
+        registerCompilerContext(new AbstractCompilerContext() {
+            @Override
+            public String getName() {
+                return "Compiler program";
+            }
+        });
+    }
+
+    /** Registers the optional context supplied by this compiler. */
+    protected final void registerCompilerContext(AbstractCompilerContext context) {
+        ContextPool pool = applicationApi.getContextPool();
+        if (pool != null) {
+            pool.register(pluginID, Objects.requireNonNull(context), CompilerContext.class);
+            compilerContext = context;
+        }
+    }
+
+    /** Supplies the program for this build. It becomes visible only after a successful completion. */
+    protected final void publishProgram(CompiledProgram.Payload payload, OptionalInt entryPoint,
+                                        List<MemoryAnnotations.Entry> mappings, List<CompiledProgram.Artifact> artifacts) {
+        if (compilerContext != null) {
+            build.program = new CompiledProgram(payload, entryPoint, mappings, build.sourceTexts,
+                    getSourcePositionColumnUnit(), artifacts);
+        }
+    }
 
     @Override
-    public final void compile(Path inputPath, Optional<Path> outputPath) {
-        listeners.forEach(CompilerListener::onStart);
+    public final synchronized BuildOutcome compile(Path inputPath, Optional<Path> outputPath) {
+        if (build != null) throw new IllegalStateException("A build is already in progress");
+        if (compilerContext != null) compilerContext.clearProgram();
+        build = new Build();
+        Build current = build;
         try {
+            listeners.forEach(CompilerListener::onStart);
             PluginDescriptor descriptor = getPluginDescriptor();
             info(descriptor.title() + ", version " + descriptor.version());
-            compile(inputPath, outputPath.orElseGet(
-                    () -> FileType.replaceExtension(inputPath, getSourceFileTypes(), getOutputExtension())));
+            compile(inputPath, outputPath.orElseGet(() -> outputPath(inputPath, getOutputFileTypes().get(0))));
+            if (compilerContext != null && !current.failed && current.program != null) {
+                compilerContext.setProgram(current.program);
+            }
         } catch (CompileException e) {
             error(e.position, e.getMessage());
         } catch (Exception e) {
             error("Compilation error: " + e);
         } finally {
+            build = null;
             listeners.forEach(CompilerListener::onFinish);
         }
+        return current.failed ? BuildOutcome.FAILURE : BuildOutcome.SUCCESS;
     }
 
     @Override
@@ -84,10 +121,14 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
         listeners.remove(listener);
     }
 
-    /** Reads UTF-8 source and reports the exact text to the compilation listeners. */
+    /** Reads UTF-8 source and captures the exact content supplied to the compiler. */
     protected final String readSource(Path path) throws IOException {
-        String text = Files.readString(path);
-        listeners.forEach(listener -> listener.onSourceRead(path, text));
+        Path normalized = path.toAbsolutePath().normalize();
+        String text = build.sourceTexts.get(normalized);
+        if (text == null) {
+            text = Files.readString(path);
+            build.sourceTexts.put(normalized, text);
+        }
         return text;
     }
 
@@ -112,7 +153,14 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
     }
 
     private void report(CompilerMessage message) {
+        if (build != null && message.getType() == CompilerMessage.Type.ERROR) build.failed = true;
         listeners.forEach(listener -> listener.onMessage(message));
+    }
+
+    private static final class Build {
+        private final Map<Path, String> sourceTexts = new LinkedHashMap<>();
+        private CompiledProgram program;
+        private boolean failed;
     }
 
     /**
@@ -157,12 +205,8 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
             System.err.println("Error: expected input file name");
             return 1;
         }
-        boolean[] failed = new boolean[1];
-        compiler.addCompilerListener(message -> {
-            failed[0] |= message.getType() == CompilerMessage.Type.ERROR;
-            System.err.println(message.getFormattedMessage());
-        });
-        compiler.compile(Path.of(args[i]), Optional.ofNullable(outputFile).map(Path::of));
-        return failed[0] ? 1 : 0;
+        compiler.addCompilerListener(message -> System.err.println(message.getFormattedMessage()));
+        BuildOutcome outcome = compiler.compile(Path.of(args[i]), Optional.ofNullable(outputFile).map(Path::of));
+        return outcome == BuildOutcome.SUCCESS ? 0 : 1;
     }
 }

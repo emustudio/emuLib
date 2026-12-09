@@ -3,23 +3,35 @@
 package net.emustudio.emulib.plugin.compiler;
 
 import net.emustudio.emulib.application.ApplicationApi;
+import net.emustudio.emulib.application.ContextPool;
 import net.emustudio.emulib.io.FileType;
 import net.emustudio.emulib.application.settings.PluginSettings;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 
+import static org.easymock.EasyMock.createMock;
+import static org.easymock.EasyMock.expect;
+import static org.easymock.EasyMock.replay;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 public class AbstractCompilerTest {
 
     static class TestCompiler extends AbstractCompiler {
         Exception toThrow;
         Path output;
+        boolean reportsFailure;
+        boolean publish;
 
         TestCompiler(long pluginID, ApplicationApi applicationApi, PluginSettings settings) {
             super(pluginID, applicationApi, settings);
@@ -29,12 +41,15 @@ public class AbstractCompilerTest {
         protected void compile(Path input, Path output) throws Exception {
             this.output = output;
             warning("warn");
+            if (publish) {
+                String text = readSource(input);
+                byte[] byteCode = { (byte) text.charAt(0) };
+                publishProgram(new CompiledProgram.ByteCode(4, byteCode), OptionalInt.of(4), List.of(),
+                        List.of(new CompiledProgram.Artifact(output, getOutputFileTypes().get(0))));
+                byteCode[0] = 0;
+            }
+            if (reportsFailure) error("bad source");
             if (toThrow != null) throw toThrow;
-        }
-
-        @Override
-        protected String getOutputExtension() {
-            return "hex";
         }
 
         @Override
@@ -49,10 +64,12 @@ public class AbstractCompilerTest {
 
         @Override
         public List<FileType> getOutputFileTypes() {
-            return List.of(new FileType("Intel HEX", getOutputExtension()));
+            return List.of(new FileType("Intel HEX", "hex", "ihex"));
         }
 
     }
+
+    @Rule public TemporaryFolder temp = new TemporaryFolder();
 
     private final TestCompiler compiler = new TestCompiler(0, ApplicationApi.UNAVAILABLE, PluginSettings.UNAVAILABLE);
     private final List<String> events = new ArrayList<>();
@@ -78,8 +95,9 @@ public class AbstractCompilerTest {
 
     @Test
     public void testSuccessfulWorkflowDerivesOutputPath() {
-        compiler.compile(Path.of("dir/program.asm"), Optional.empty());
+        Compiler.BuildOutcome outcome = compiler.compile(Path.of("dir/program.asm"), Optional.empty());
 
+        assertEquals(Compiler.BuildOutcome.SUCCESS, outcome);
         assertEquals(Path.of("dir/program.hex"), compiler.output);
         assertEquals(List.of("start", "INFO:title, version 1.0", "WARNING:warn", "finish"), events);
     }
@@ -105,6 +123,55 @@ public class AbstractCompilerTest {
         compiler.compile(Path.of("program.asm"), Optional.empty());
 
         assertEquals("ERROR:Compilation error: java.io.IOException: io", events.get(3));
+    }
+
+    @Test
+    public void unsuccessfulBuildClearsPreviousProgramBeforeDiagnosticsBegin() throws IOException {
+        AbstractCompilerContext context = new AbstractCompilerContext() {
+            @Override
+            public String getName() {
+                return "Test compiler output";
+            }
+        };
+        ContextPool pool = createMock(ContextPool.class);
+        ApplicationApi api = createMock(ApplicationApi.class);
+        expect(api.getContextPool()).andReturn(pool);
+        pool.register(15, context, CompilerContext.class);
+        replay(api, pool);
+        TestCompiler compiler = new TestCompiler(15, api, PluginSettings.UNAVAILABLE);
+        compiler.registerCompilerContext(context);
+        compiler.publish = true;
+        Path source = temp.newFile("program.asm").toPath();
+        Files.writeString(source, "A");
+        List<Boolean> emptyAtStart = new ArrayList<>();
+        compiler.addCompilerListener(new CompilerListener() {
+            @Override
+            public void onStart() {
+                emptyAtStart.add(context.getLatestProgram().isEmpty());
+            }
+
+            @Override
+            public void onMessage(CompilerMessage message) { }
+        });
+
+        Compiler.BuildOutcome first = compiler.compile(source, Optional.empty());
+        CompiledProgram program = context.getLatestProgram().orElseThrow();
+
+        assertEquals(Compiler.BuildOutcome.SUCCESS, first);
+        CompiledProgram.ByteCode code = (CompiledProgram.ByteCode) program.getPayload();
+        assertArrayEquals(new byte[] {65}, code.getBlocks().get(0).getData());
+        assertEquals("A", program.getSourceTexts().get(source));
+
+        compiler.reportsFailure = true;
+        Files.writeString(source, "B");
+
+        Compiler.BuildOutcome second = compiler.compile(source, Optional.empty());
+
+        assertEquals(Compiler.BuildOutcome.FAILURE, second);
+        assertEquals(List.of(true, true), emptyAtStart);
+        assertTrue(context.getLatestProgram().isEmpty());
+        assertArrayEquals(new byte[] {65}, code.getBlocks().get(0).getData());
+        assertEquals("A", program.getSourceTexts().get(source));
     }
 
     @Test

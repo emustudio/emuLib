@@ -2,7 +2,6 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.io;
 
-import net.emustudio.emulib.plugin.memory.MemoryContext;
 import javax.annotation.concurrent.NotThreadSafe;
 
 import java.io.BufferedReader;
@@ -60,15 +59,6 @@ public class IntelHEX {
      */
     public int findProgramLocation() {
         return program.isEmpty() ? 0 : program.firstKey();
-    }
-
-    /**
-     * Writes the program into memory.
-     *
-     * @param memory target memory
-     */
-    public void loadIntoMemory(MemoryContext<Byte> memory) {
-        program.forEach(memory::write);
     }
 
     /**

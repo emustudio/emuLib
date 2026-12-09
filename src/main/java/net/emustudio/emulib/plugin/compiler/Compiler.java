@@ -37,12 +37,19 @@ public interface Compiler extends Plugin {
      * Compile given input file.
      * <p>
      * If output path is not given, it is derived by replacing the source file extension of the input path.
-     * Usually a successfully compiled program is loaded in memory.
      *
      * @param inputPath  input file path (source code)
      * @param outputPath optional output file path
+     * @return the build status
      */
-    void compile(Path inputPath, Optional<Path> outputPath);
+    BuildOutcome compile(Path inputPath, Optional<Path> outputPath);
+
+    enum BuildOutcome { SUCCESS, FAILURE }
+
+    /** Resolves an output path using the preferred extension of the selected type. */
+    default Path outputPath(Path inputPath, FileType type) {
+        return FileType.replaceExtension(inputPath, getSourceFileTypes(), type.getExtensions().get(0));
+    }
 
     /**
      * Creates a lexical analyzer.
