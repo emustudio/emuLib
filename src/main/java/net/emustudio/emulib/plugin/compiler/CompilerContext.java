@@ -4,7 +4,6 @@ package net.emustudio.emulib.plugin.compiler;
 
 import net.emustudio.emulib.plugin.Context;
 
-import java.util.List;
 import java.util.Optional;
 
 /** Provides the most recent successful build from a connected compiler. */
@@ -17,18 +16,26 @@ public interface CompilerContext extends Context {
 
     void removeBuildListener(BuildListener listener);
 
-    /** Offers collected for this exact program if it is still the latest build. */
-    List<LoadAction> getLoadActions(CompiledProgram program);
+    /** Whether the latest published program can be loaded. */
+    boolean canLoadProgram(CompiledProgram program);
 
-    /** Receives a successful build and may offer a deferred load action for it. */
+    /**
+     * Loads this published snapshot through its compatible subscriber. A caller that has
+     * already requested a load can still supply that snapshot after another build starts.
+     */
+    void loadProgram(CompiledProgram program);
+
+    /** Receives successful builds and can optionally load them on request. */
     @FunctionalInterface
     interface BuildListener {
-        Optional<LoadAction> onBuild(CompiledProgram program);
-    }
+        void onBuild(CompiledProgram program);
 
-    /** Places the program that was offered to its listener. The caller chooses when to load. */
-    @FunctionalInterface
-    interface LoadAction {
-        void load();
+        default boolean canLoadProgram(CompiledProgram program) {
+            return false;
+        }
+
+        default void loadProgram(CompiledProgram program) {
+            throw new UnsupportedOperationException("The listener cannot load compiled programs");
+        }
     }
 }

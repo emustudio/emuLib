@@ -60,7 +60,7 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
     }
 
     @Override
-    public final synchronized BuildOutcome compile(Path inputPath, Optional<Path> outputPath) {
+    public final synchronized CompiledProgram compile(Path inputPath, Optional<Path> outputPath) {
         if (build != null) throw new IllegalStateException("A build is already in progress");
         AbstractCompilerContext context = compilerContext().orElse(null);
         if (context != null) context.clearProgram();
@@ -72,18 +72,20 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
             info(descriptor.title() + ", version " + descriptor.version());
             Path output = outputPath.orElseGet(() -> outputPath(inputPath, getOutputFileTypes().get(0)));
             CompiledProgram program = Objects.requireNonNull(compile(inputPath, output), "Compiler returned no program");
-            if (context != null && !current.failed) {
-                context.setProgram(program);
-            }
-        } catch (CompileException e) {
-            error(e.position, e.getMessage());
-        } catch (Exception e) {
-            error("Compilation error: " + e);
+            if (current.failed) throw new CompileException("Compilation failed");
+            if (context != null) context.setProgram(program);
+            return program;
+        } catch (CompileException failure) {
+            if (!current.failed) error(failure.position, failure.getMessage());
+            throw failure;
+        } catch (Exception cause) {
+            CompileException failure = new CompileException(null, "Compilation error: " + cause, cause);
+            if (!current.failed) error(failure.getMessage());
+            throw failure;
         } finally {
             build = null;
             listeners.forEach(CompilerListener::onFinish);
         }
-        return current.failed ? BuildOutcome.FAILURE : BuildOutcome.SUCCESS;
     }
 
     @Override
@@ -185,7 +187,11 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
             return 1;
         }
         compiler.addCompilerListener(message -> System.err.println(message.getFormattedMessage()));
-        BuildOutcome outcome = compiler.compile(Path.of(args[i]), Optional.ofNullable(outputFile).map(Path::of));
-        return outcome == BuildOutcome.SUCCESS ? 0 : 1;
+        try {
+            compiler.compile(Path.of(args[i]), Optional.ofNullable(outputFile).map(Path::of));
+            return 0;
+        } catch (CompileException failure) {
+            return 1;
+        }
     }
 }

@@ -17,16 +17,19 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.function.Consumer;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 public class AbstractCompilerTest {
 
     static class TestCompiler extends AbstractCompiler {
         Exception toThrow;
-        Path output;
         boolean reportsFailure;
         AbstractCompilerContext outputContext;
         byte[] byteCode = {0};
@@ -42,7 +45,6 @@ public class AbstractCompilerTest {
 
         @Override
         protected CompiledProgram compile(Path input, Path output) throws Exception {
-            this.output = output;
             warning("warn");
             if (outputContext != null) byteCode[0] = (byte) readSource(input).charAt(0);
             if (reportsFailure) error("bad source");
@@ -101,35 +103,50 @@ public class AbstractCompilerTest {
     }
 
     @Test
-    public void testSuccessfulWorkflowDerivesOutputPath() {
-        Compiler.BuildOutcome outcome = compiler.compile(Path.of("dir/program.asm"), Optional.empty());
+    public void compilerWithoutAContextReturnsTheProgramWithItsDefaultOutputPath() {
+        Path input = Path.of("dir/program.asm");
 
-        assertEquals(Compiler.BuildOutcome.SUCCESS, outcome);
-        assertEquals(Path.of("dir/program.hex"), compiler.output);
+        CompiledProgram program = compiler.compile(input, Optional.empty());
+
+        assertEquals(Path.of("dir/program.hex"), program.getArtifacts().get(0).getPath());
+        assertEquals(OptionalInt.of(4), program.getEntryPoint());
         assertEquals(List.of("start", "INFO:title, version 1.0", "WARNING:warn", "finish"), events);
     }
 
     @Test
-    public void testGivenOutputPathIsUsed() {
-        compiler.compile(Path.of("program.asm"), Optional.of(Path.of("out.bin")));
-        assertEquals(Path.of("out.bin"), compiler.output);
+    public void explicitOutputPathIsReturnedWithTheProgram() {
+        Path output = Path.of("out.bin");
+
+        CompiledProgram program = compiler.compile(Path.of("program.asm"), Optional.of(output));
+
+        assertEquals(output, program.getArtifacts().get(0).getPath());
     }
 
     @Test
-    public void testCompileExceptionIsReportedWithPosition() {
-        compiler.toThrow = new CompileException(new SourceCodePosition(1, 2, "f.asm"), "bad");
-        compiler.compile(Path.of("program.asm"), Optional.empty());
+    public void sourceErrorIsThrownAndReportedOnceWithItsPosition() {
+        SourceCodePosition position = new SourceCodePosition(1, 2, "f.asm");
+        CompileException sourceError = new CompileException(position, "bad");
+        compiler.toThrow = sourceError;
 
-        assertEquals("ERROR:" + new SourceCodePosition(1, 2, "f.asm") + " bad", events.get(3));
-        assertEquals("finish", events.get(4));
+        CompileException thrown = assertThrows(CompileException.class,
+                () -> compiler.compile(Path.of("program.asm"), Optional.empty()));
+
+        assertSame(sourceError, thrown);
+        assertEquals(List.of("start", "INFO:title, version 1.0", "WARNING:warn", "ERROR:" + position + " bad", "finish"),
+                events);
     }
 
     @Test
-    public void testOtherExceptionIsReportedAsError() {
-        compiler.toThrow = new IOException("io");
-        compiler.compile(Path.of("program.asm"), Optional.empty());
+    public void otherExceptionsBecomePositionlessCompileErrors() {
+        IOException cause = new IOException("io");
+        compiler.toThrow = cause;
 
-        assertEquals("ERROR:Compilation error: java.io.IOException: io", events.get(3));
+        CompileException thrown = assertThrows(CompileException.class,
+                () -> compiler.compile(Path.of("program.asm"), Optional.empty()));
+
+        assertSame(cause, thrown.getCause());
+        assertEquals(List.of("start", "INFO:title, version 1.0", "WARNING:warn",
+                "ERROR:Compilation error: java.io.IOException: io", "finish"), events);
     }
 
     @Test
@@ -138,24 +155,23 @@ public class AbstractCompilerTest {
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
         List<CompiledProgram> notifications = new ArrayList<>();
         List<CompiledProgram> loaded = new ArrayList<>();
-        context.addBuildListener(program -> {
-            notifications.add(program);
-            return Optional.of(() -> loaded.add(program));
-        });
-        assertEquals(Compiler.BuildOutcome.SUCCESS, compiler.compile(source, Optional.empty()));
-        CompiledProgram program = context.getLatestProgram().orElseThrow();
-        CompilerContext.LoadAction offer = context.getLoadActions(program).get(0);
-
+        context.addBuildListener(loader(notifications::add, loaded::add));
+        CompiledProgram program = compiler.compile(source, Optional.empty());
+        assertSame(program, context.getLatestProgram().orElseThrow());
+        assertTrue(context.canLoadProgram(program));
+        events.clear();
         compiler.reportsFailure = true;
         Files.writeString(source, "B");
 
-        assertEquals(Compiler.BuildOutcome.FAILURE, compiler.compile(source, Optional.empty()));
+        assertThrows(CompileException.class, () -> compiler.compile(source, Optional.empty()));
+
         assertTrue(context.getLatestProgram().isEmpty());
-        assertTrue(context.getLoadActions(program).isEmpty());
+        assertFalse(context.canLoadProgram(program));
         assertEquals(List.of(program), notifications);
         assertTrue(loaded.isEmpty());
+        assertEquals(List.of("start", "INFO:title, version 1.0", "WARNING:warn", "ERROR:bad source", "finish"), events);
 
-        offer.load();
+        context.loadProgram(program);
 
         assertEquals(List.of(program), loaded);
         CompiledProgram.ByteCode code = (CompiledProgram.ByteCode) program.getPayload();
@@ -168,44 +184,62 @@ public class AbstractCompilerTest {
         compiler.outputContext = context;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
         List<CompiledProgram> snapshotsSeen = new ArrayList<>();
-        CompilerContext.BuildListener removed = program -> Optional.of(() -> { });
+        List<CompiledProgram> received = new ArrayList<>();
+        CompilerContext.BuildListener removed = received::add;
         context.addBuildListener(removed);
         context.removeBuildListener(removed);
         context.addBuildListener(program -> {
             snapshotsSeen.add(context.getLatestProgram().orElseThrow());
             throw new IOError(new IOException("Subscriber unavailable"));
         });
-        List<CompiledProgram> received = new ArrayList<>();
-        CompilerContext.LoadAction offer = () -> { };
-        context.addBuildListener(program -> {
+        context.addBuildListener(loader(program -> {
             snapshotsSeen.add(context.getLatestProgram().orElseThrow());
             received.add(program);
-            return Optional.of(offer);
-        });
+        }, program -> { }));
 
-        assertEquals(Compiler.BuildOutcome.SUCCESS, compiler.compile(source, Optional.empty()));
-        CompiledProgram published = context.getLatestProgram().orElseThrow();
-        assertEquals(List.of(published, published), snapshotsSeen);
-        assertEquals(List.of(published), received);
-        assertEquals(List.of(offer), context.getLoadActions(published));
+        CompiledProgram compiled = compiler.compile(source, Optional.empty());
+
+        assertSame(compiled, context.getLatestProgram().orElseThrow());
+        assertEquals(List.of(compiled, compiled), snapshotsSeen);
+        assertEquals(List.of(compiled), received);
+        assertTrue(context.canLoadProgram(compiled));
     }
 
     @Test
-    public void aListenerCanClearTheProgramWhileOffersAreBeingCollected() throws IOException {
+    public void aListenerCanClearTheProgramWhileTheLoadTargetIsBeingResolved() throws IOException {
         compiler.outputContext = context;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
         List<CompiledProgram> received = new ArrayList<>();
-        context.addBuildListener(program -> {
+        context.addBuildListener(loader(program -> {
             received.add(program);
             context.clearProgram();
-            return Optional.of(() -> { });
-        });
+        }, program -> { }));
 
-        assertEquals(Compiler.BuildOutcome.SUCCESS, compiler.compile(source, Optional.empty()));
+        CompiledProgram compiled = compiler.compile(source, Optional.empty());
 
-        assertEquals(1, received.size());
+        assertEquals(List.of(compiled), received);
         assertTrue(context.getLatestProgram().isEmpty());
-        assertTrue(context.getLoadActions(received.get(0)).isEmpty());
+        assertFalse(context.canLoadProgram(compiled));
+        assertThrows(IllegalStateException.class, () -> context.loadProgram(compiled));
+    }
+
+    private static CompilerContext.BuildListener loader(Consumer<CompiledProgram> onBuild, Consumer<CompiledProgram> onLoad) {
+        return new CompilerContext.BuildListener() {
+            @Override
+            public void onBuild(CompiledProgram program) {
+                onBuild.accept(program);
+            }
+
+            @Override
+            public boolean canLoadProgram(CompiledProgram program) {
+                return true;
+            }
+
+            @Override
+            public void loadProgram(CompiledProgram program) {
+                onLoad.accept(program);
+            }
+        };
     }
 
     @Test

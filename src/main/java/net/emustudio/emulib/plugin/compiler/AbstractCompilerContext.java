@@ -5,17 +5,20 @@ package net.emustudio.emulib.plugin.compiler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Collections;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 
 /** Thread-safe latest-build storage for compiler contexts. */
 public abstract class AbstractCompilerContext implements CompilerContext {
     private static final Logger LOGGER = LoggerFactory.getLogger(AbstractCompilerContext.class);
     private final Set<BuildListener> listeners = new CopyOnWriteArraySet<>();
+    // CompiledProgram uses identity equality. Queued loads keep their snapshot alive.
+    private final Map<CompiledProgram, BuildListener> loadTargets = Collections.synchronizedMap(new WeakHashMap<>());
     private volatile Publication publication;
 
     @Override
@@ -35,9 +38,16 @@ public abstract class AbstractCompilerContext implements CompilerContext {
     }
 
     @Override
-    public final List<LoadAction> getLoadActions(CompiledProgram program) {
+    public final boolean canLoadProgram(CompiledProgram program) {
         Publication current = publication;
-        return current != null && current.program == program ? current.actions : List.of();
+        return current != null && current.program == program && current.loadable;
+    }
+
+    @Override
+    public final void loadProgram(CompiledProgram program) {
+        BuildListener target = loadTargets.get(program);
+        if (target == null) throw new IllegalStateException("The compiler has no load target for this program");
+        target.loadProgram(program);
     }
 
     protected final synchronized void clearProgram() {
@@ -47,22 +57,26 @@ public abstract class AbstractCompilerContext implements CompilerContext {
     protected final synchronized void setProgram(CompiledProgram program) {
         Publication current = new Publication(Objects.requireNonNull(program));
         publication = current;
-        List<LoadAction> actions = new ArrayList<>();
+        BuildListener target = null;
         for (BuildListener listener : listeners) {
             try {
-                listener.onBuild(program).ifPresent(actions::add);
+                listener.onBuild(program);
+                if (target == null && listener.canLoadProgram(program)) target = listener;
             } catch (VirtualMachineError | ThreadDeath fatal) {
                 throw fatal;
             } catch (Throwable failure) {
                 LOGGER.warn("Compiler build listener failed", failure);
             }
         }
-        if (publication == current) current.actions = List.copyOf(actions);
+        if (publication == current && target != null) {
+            loadTargets.put(program, target);
+            current.loadable = true;
+        }
     }
 
     private static final class Publication {
         private final CompiledProgram program;
-        private volatile List<LoadAction> actions = List.of();
+        private volatile boolean loadable;
 
         private Publication(CompiledProgram program) {
             this.program = program;

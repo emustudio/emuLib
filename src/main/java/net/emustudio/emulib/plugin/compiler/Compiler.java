@@ -40,11 +40,10 @@ public interface Compiler extends Plugin {
      *
      * @param inputPath  input file path (source code)
      * @param outputPath optional output file path
-     * @return the build status
+     * @return the immutable compiled program
+     * @throws CompileException if compilation fails
      */
-    BuildOutcome compile(Path inputPath, Optional<Path> outputPath);
-
-    enum BuildOutcome { SUCCESS, FAILURE }
+    CompiledProgram compile(Path inputPath, Optional<Path> outputPath);
 
     /** Resolves an output path using the preferred extension of the selected type. */
     default Path outputPath(Path inputPath, FileType type) {
