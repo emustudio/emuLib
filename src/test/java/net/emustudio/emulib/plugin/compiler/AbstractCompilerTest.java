@@ -28,7 +28,6 @@ public class AbstractCompilerTest {
         Exception toThrow;
         Path output;
         boolean reportsFailure;
-        boolean publish;
         AbstractCompilerContext outputContext;
 
         TestCompiler(long pluginID, ApplicationApi applicationApi, PluginSettings settings) {
@@ -41,18 +40,18 @@ public class AbstractCompilerTest {
         }
 
         @Override
-        protected void compile(Path input, Path output) throws Exception {
+        protected CompiledProgram compile(Path input, Path output) throws Exception {
             this.output = output;
             warning("warn");
-            if (publish) {
-                String text = readSource(input);
-                byte[] byteCode = { (byte) text.charAt(0) };
-                publishProgram(new CompiledProgram.ByteCode(4, byteCode), OptionalInt.of(4), List.of(),
-                        List.of(new CompiledProgram.Artifact(output, getOutputFileTypes().get(0))));
-                byteCode[0] = 0;
-            }
+            byte[] byteCode = {0};
+            if (outputContext != null) byteCode[0] = (byte) readSource(input).charAt(0);
+            CompiledProgram program = new CompiledProgram(new CompiledProgram.ByteCode(4, byteCode),
+                    OptionalInt.of(4), List.of(), sourceTexts(), getSourcePositionColumnUnit(),
+                    List.of(new CompiledProgram.Artifact(output, getOutputFileTypes().get(0))));
+            byteCode[0] = 0;
             if (reportsFailure) error("bad source");
             if (toThrow != null) throw toThrow;
+            return program;
         }
 
         @Override
@@ -225,7 +224,6 @@ public class AbstractCompilerTest {
     private static TestCompiler publishingCompiler(AbstractCompilerContext context) {
         TestCompiler compiler = new TestCompiler(15, ApplicationApi.UNAVAILABLE, PluginSettings.UNAVAILABLE);
         compiler.outputContext = context;
-        compiler.publish = true;
         return compiler;
     }
 
