@@ -10,7 +10,7 @@ import net.emustudio.emulib.application.settings.PluginSettings;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -138,7 +138,7 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
     }
 
     private static final class Build {
-        private final Map<Path, String> sourceTexts = new LinkedHashMap<>();
+        private final Map<Path, String> sourceTexts = new HashMap<>();
         private boolean failed;
     }
 

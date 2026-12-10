@@ -103,7 +103,7 @@ public final class CompiledProgram {
         }
 
         public ByteCode(Map<Integer, Byte> bytes) {
-            this(toBlocks(bytes), false);
+            this(toBlocks(bytes));
         }
 
         /** Creates an image that replaces the writable content of the target memory. */
@@ -117,13 +117,11 @@ public final class CompiledProgram {
             int start = 0;
             for (Map.Entry<Integer, Byte> entry : new TreeMap<>(bytes).entrySet()) {
                 int address = entry.getKey();
-                if (data.size() == 0) {
-                    start = address;
-                } else if (address != (long) start + data.size()) {
+                if (data.size() > 0 && address != (long) start + data.size()) {
                     result.add(new ByteBlock(start, data.toByteArray()));
-                    start = address;
                     data.reset();
                 }
+                if (data.size() == 0) start = address;
                 data.write(entry.getValue());
             }
             if (data.size() != 0) result.add(new ByteBlock(start, data.toByteArray()));

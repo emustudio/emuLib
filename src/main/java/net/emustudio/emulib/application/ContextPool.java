@@ -61,10 +61,8 @@ public interface ContextPool {
      * Looks up an explicit context binding. Empty means the requesting index has no binding.
      * An explicit binding that cannot be resolved raises {@link ContextNotFoundException}.
      */
-    default <T extends Context> Optional<T> getBound(long pluginID, Class<T> contextInterface, int index)
-            throws ContextNotFoundException {
-        return Optional.empty();
-    }
+    <T extends Context> Optional<T> getBound(long pluginID, Class<T> contextInterface, int index)
+            throws ContextNotFoundException;
 
     /**
      * Get first accessible registered context. Same as {@code get(pluginID, contextInterface, -1)}.

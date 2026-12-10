@@ -29,6 +29,7 @@ public class AbstractCompilerTest {
         Path output;
         boolean reportsFailure;
         AbstractCompilerContext outputContext;
+        byte[] byteCode = {0};
 
         TestCompiler(long pluginID, ApplicationApi applicationApi, PluginSettings settings) {
             super(pluginID, applicationApi, settings);
@@ -43,15 +44,12 @@ public class AbstractCompilerTest {
         protected CompiledProgram compile(Path input, Path output) throws Exception {
             this.output = output;
             warning("warn");
-            byte[] byteCode = {0};
             if (outputContext != null) byteCode[0] = (byte) readSource(input).charAt(0);
-            CompiledProgram program = new CompiledProgram(new CompiledProgram.ByteCode(4, byteCode),
-                    OptionalInt.of(4), List.of(), sourceTexts(), getSourcePositionColumnUnit(),
-                    List.of(new CompiledProgram.Artifact(output, getOutputFileTypes().get(0))));
-            byteCode[0] = 0;
             if (reportsFailure) error("bad source");
             if (toThrow != null) throw toThrow;
-            return program;
+            return new CompiledProgram(new CompiledProgram.ByteCode(4, byteCode), OptionalInt.of(4), List.of(),
+                    sourceTexts(), getSourcePositionColumnUnit(),
+                    List.of(new CompiledProgram.Artifact(output, getOutputFileTypes().get(0))));
         }
 
         @Override
@@ -74,12 +72,19 @@ public class AbstractCompilerTest {
     @Rule public TemporaryFolder temp = new TemporaryFolder();
 
     private final TestCompiler compiler = new TestCompiler(0, ApplicationApi.UNAVAILABLE, PluginSettings.UNAVAILABLE);
+    private final AbstractCompilerContext context = new AbstractCompilerContext() {
+        @Override
+        public String getName() {
+            return "Test compiler output";
+        }
+    };
     private final List<String> events = new ArrayList<>();
 
     {
         compiler.addCompilerListener(new CompilerListener() {
             @Override
             public void onStart() {
+                assertTrue(context.getLatestProgram().isEmpty());
                 events.add("start");
             }
 
@@ -129,102 +134,78 @@ public class AbstractCompilerTest {
 
     @Test
     public void unsuccessfulBuildClearsPreviousProgramBeforeDiagnosticsBegin() throws IOException {
-        AbstractCompilerContext context = outputContext();
-        TestCompiler compiler = publishingCompiler(context);
+        compiler.outputContext = context;
+        Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
         List<CompiledProgram> notifications = new ArrayList<>();
         List<CompiledProgram> loaded = new ArrayList<>();
         context.addBuildListener(program -> {
             notifications.add(program);
             return Optional.of(() -> loaded.add(program));
         });
-        Path source = temp.newFile("program.asm").toPath();
-        Files.writeString(source, "A");
-        List<Boolean> emptyAtStart = new ArrayList<>();
-        compiler.addCompilerListener(new CompilerListener() {
-            @Override
-            public void onStart() {
-                emptyAtStart.add(context.getLatestProgram().isEmpty());
-            }
-
-            @Override
-            public void onMessage(CompilerMessage message) { }
-        });
-
-        Compiler.BuildOutcome first = compiler.compile(source, Optional.empty());
+        assertEquals(Compiler.BuildOutcome.SUCCESS, compiler.compile(source, Optional.empty()));
         CompiledProgram program = context.getLatestProgram().orElseThrow();
         CompilerContext.LoadAction offer = context.getLoadActions(program).get(0);
-
-        assertEquals(Compiler.BuildOutcome.SUCCESS, first);
-        assertEquals(List.of(program), notifications);
-        assertTrue(loaded.isEmpty());
-        CompiledProgram.ByteCode code = (CompiledProgram.ByteCode) program.getPayload();
-        assertArrayEquals(new byte[] {65}, code.getBlocks().get(0).getData());
-        assertEquals("A", program.getSourceTexts().get(source));
 
         compiler.reportsFailure = true;
         Files.writeString(source, "B");
 
-        Compiler.BuildOutcome second = compiler.compile(source, Optional.empty());
-
-        assertEquals(Compiler.BuildOutcome.FAILURE, second);
-        assertEquals(List.of(true, true), emptyAtStart);
+        assertEquals(Compiler.BuildOutcome.FAILURE, compiler.compile(source, Optional.empty()));
         assertTrue(context.getLatestProgram().isEmpty());
         assertTrue(context.getLoadActions(program).isEmpty());
         assertEquals(List.of(program), notifications);
+        assertTrue(loaded.isEmpty());
 
         offer.load();
 
         assertEquals(List.of(program), loaded);
-        assertArrayEquals(new byte[] {65}, code.getBlocks().get(0).getData());
+        CompiledProgram.ByteCode code = (CompiledProgram.ByteCode) program.getPayload();
+        assertArrayEquals(new byte[] {'A'}, code.getBlocks().get(0).getData());
         assertEquals("A", program.getSourceTexts().get(source));
     }
 
     @Test
     public void successfulBuildIsPublishedBeforeEveryActiveSubscriberIsNotified() throws IOException {
-        AbstractCompilerContext context = outputContext();
-        TestCompiler compiler = publishingCompiler(context);
+        compiler.outputContext = context;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
         List<CompiledProgram> snapshotsSeen = new ArrayList<>();
-        List<CompiledProgram> callbackPrograms = new ArrayList<>();
-        CompilerContext.BuildListener removed = program -> {
-            callbackPrograms.add(program);
-            return Optional.empty();
-        };
+        CompilerContext.BuildListener removed = program -> Optional.of(() -> { });
         context.addBuildListener(removed);
         context.removeBuildListener(removed);
         context.addBuildListener(program -> {
             snapshotsSeen.add(context.getLatestProgram().orElseThrow());
-            callbackPrograms.add(program);
             throw new IOError(new IOException("Subscriber unavailable"));
         });
+        List<CompiledProgram> received = new ArrayList<>();
+        CompilerContext.LoadAction offer = () -> { };
         context.addBuildListener(program -> {
             snapshotsSeen.add(context.getLatestProgram().orElseThrow());
-            callbackPrograms.add(program);
+            received.add(program);
+            return Optional.of(offer);
+        });
+
+        assertEquals(Compiler.BuildOutcome.SUCCESS, compiler.compile(source, Optional.empty()));
+        CompiledProgram published = context.getLatestProgram().orElseThrow();
+        assertEquals(List.of(published, published), snapshotsSeen);
+        assertEquals(List.of(published), received);
+        assertEquals(List.of(offer), context.getLoadActions(published));
+    }
+
+    @Test
+    public void aListenerCanClearTheProgramWhileOffersAreBeingCollected() throws IOException {
+        compiler.outputContext = context;
+        Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
+        List<CompiledProgram> received = new ArrayList<>();
+        context.addBuildListener(program -> {
+            received.add(program);
+            context.clearProgram();
             return Optional.of(() -> { });
         });
 
-        Compiler.BuildOutcome outcome = compiler.compile(source, Optional.empty());
+        assertEquals(Compiler.BuildOutcome.SUCCESS, compiler.compile(source, Optional.empty()));
 
-        CompiledProgram published = context.getLatestProgram().orElseThrow();
-        assertEquals(Compiler.BuildOutcome.SUCCESS, outcome);
-        assertEquals(List.of(published, published), snapshotsSeen);
-        assertEquals(List.of(published, published), callbackPrograms);
-        assertEquals(1, context.getLoadActions(published).size());
-    }
-
-    private static AbstractCompilerContext outputContext() {
-        return new AbstractCompilerContext() {
-            @Override
-            public String getName() {
-                return "Test compiler output";
-            }
-        };
-    }
-
-    private static TestCompiler publishingCompiler(AbstractCompilerContext context) {
-        TestCompiler compiler = new TestCompiler(15, ApplicationApi.UNAVAILABLE, PluginSettings.UNAVAILABLE);
-        compiler.outputContext = context;
-        return compiler;
+        assertEquals(1, received.size());
+        assertTrue(context.getLatestProgram().isEmpty());
+        assertTrue(context.getLoadActions(received.get(0)).isEmpty());
     }
 
     @Test

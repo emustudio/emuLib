@@ -22,23 +22,13 @@ public interface CompilerContext extends Context {
 
     /** Receives a successful build and may offer a deferred load action for it. */
     @FunctionalInterface
-    interface BuildListener extends Context {
+    interface BuildListener {
         Optional<LoadAction> onBuild(CompiledProgram program);
-
-        @Override
-        default String getName() {
-            return "Compiler build listener";
-        }
     }
 
     /** Places the program that was offered to its listener. The caller chooses when to load. */
     @FunctionalInterface
-    interface LoadAction extends Context {
+    interface LoadAction {
         void load();
-
-        @Override
-        default String getName() {
-            return "Load compiled program";
-        }
     }
 }

@@ -45,7 +45,8 @@ public abstract class AbstractCompilerContext implements CompilerContext {
     }
 
     protected final synchronized void setProgram(CompiledProgram program) {
-        publication = new Publication(Objects.requireNonNull(program), List.of());
+        Publication current = new Publication(Objects.requireNonNull(program));
+        publication = current;
         List<LoadAction> actions = new ArrayList<>();
         for (BuildListener listener : listeners) {
             try {
@@ -56,16 +57,15 @@ public abstract class AbstractCompilerContext implements CompilerContext {
                 LOGGER.warn("Compiler build listener failed", failure);
             }
         }
-        publication = new Publication(program, List.copyOf(actions));
+        if (publication == current) current.actions = List.copyOf(actions);
     }
 
     private static final class Publication {
         private final CompiledProgram program;
-        private final List<LoadAction> actions;
+        private volatile List<LoadAction> actions = List.of();
 
-        private Publication(CompiledProgram program, List<LoadAction> actions) {
+        private Publication(CompiledProgram program) {
             this.program = program;
-            this.actions = actions;
         }
     }
 }
