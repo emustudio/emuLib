@@ -2,6 +2,8 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.compiler;
 
+import net.emustudio.emulib.application.ContextNotFoundException;
+import net.emustudio.emulib.application.ContextPool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -16,10 +18,20 @@ import java.util.concurrent.CopyOnWriteArraySet;
 /** Thread-safe latest-build storage for compiler contexts. */
 public abstract class AbstractCompilerContext implements CompilerContext {
     private static final Logger LOGGER = LoggerFactory.getLogger(AbstractCompilerContext.class);
-    private final Set<BuildListener> listeners = new CopyOnWriteArraySet<>();
+    private final Set<CompiledProgramListener> listeners = new CopyOnWriteArraySet<>();
     // CompiledProgram uses identity equality. Queued loads keep their snapshot alive.
-    private final Map<CompiledProgram, BuildListener> loadTargets = Collections.synchronizedMap(new WeakHashMap<>());
+    private final Map<CompiledProgram, CompiledProgramListener> loadTargets = Collections.synchronizedMap(new WeakHashMap<>());
     private volatile Publication publication;
+
+    static AbstractCompilerContext find(ContextPool pool, long compilerId) {
+        if (pool == null) return null;
+        try {
+            CompilerContext context = pool.get(compilerId, CompilerContext.class);
+            return context instanceof AbstractCompilerContext ? (AbstractCompilerContext) context : null;
+        } catch (ContextNotFoundException absent) {
+            return null;
+        }
+    }
 
     @Override
     public final Optional<CompiledProgram> getLatestProgram() {
@@ -28,12 +40,12 @@ public abstract class AbstractCompilerContext implements CompilerContext {
     }
 
     @Override
-    public final void addBuildListener(BuildListener listener) {
+    public final void addCompiledProgramListener(CompiledProgramListener listener) {
         listeners.add(Objects.requireNonNull(listener));
     }
 
     @Override
-    public final void removeBuildListener(BuildListener listener) {
+    public final void removeCompiledProgramListener(CompiledProgramListener listener) {
         listeners.remove(listener);
     }
 
@@ -45,7 +57,7 @@ public abstract class AbstractCompilerContext implements CompilerContext {
 
     @Override
     public final void loadProgram(CompiledProgram program) {
-        BuildListener target = loadTargets.get(program);
+        CompiledProgramListener target = loadTargets.get(program);
         if (target == null) throw new IllegalStateException("The compiler has no load target for this program");
         target.loadProgram(program);
     }
@@ -57,20 +69,20 @@ public abstract class AbstractCompilerContext implements CompilerContext {
     protected final synchronized void setProgram(CompiledProgram program) {
         Publication current = new Publication(Objects.requireNonNull(program));
         publication = current;
-        BuildListener target = null;
-        for (BuildListener listener : listeners) {
+        for (CompiledProgramListener listener : listeners) {
             try {
-                listener.onBuild(program);
-                if (target == null && listener.canLoadProgram(program)) target = listener;
+                if (listener.canLoadProgram(program)) {
+                    if (publication == current) {
+                        loadTargets.put(program, listener);
+                        current.loadable = true;
+                    }
+                    return;
+                }
             } catch (VirtualMachineError | ThreadDeath fatal) {
                 throw fatal;
             } catch (Throwable failure) {
-                LOGGER.warn("Compiler build listener failed", failure);
+                LOGGER.warn("Compiled program listener failed", failure);
             }
-        }
-        if (publication == current && target != null) {
-            loadTargets.put(program, target);
-            current.loadable = true;
         }
     }
 

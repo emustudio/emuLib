@@ -11,10 +11,10 @@ public interface CompilerContext extends Context {
     /** Empty until a build succeeds and while a new build is running or has failed. */
     Optional<CompiledProgram> getLatestProgram();
 
-    /** Adds a listener for future successful builds. Resolving this context requires a plugin connection. */
-    void addBuildListener(BuildListener listener);
+    /** Registers a listener that can load future successful builds. */
+    void addCompiledProgramListener(CompiledProgramListener listener);
 
-    void removeBuildListener(BuildListener listener);
+    void removeCompiledProgramListener(CompiledProgramListener listener);
 
     /** Whether the latest published program can be loaded. */
     boolean canLoadProgram(CompiledProgram program);
@@ -25,11 +25,8 @@ public interface CompilerContext extends Context {
      */
     void loadProgram(CompiledProgram program);
 
-    /** Receives successful builds and can optionally load them on request. */
-    @FunctionalInterface
-    interface BuildListener {
-        void onBuild(CompiledProgram program);
-
+    /** Determines whether a published program can be loaded and loads it on request. */
+    interface CompiledProgramListener {
         default boolean canLoadProgram(CompiledProgram program) {
             return false;
         }

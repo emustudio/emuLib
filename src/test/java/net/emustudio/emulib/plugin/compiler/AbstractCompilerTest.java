@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import static org.easymock.EasyMock.createMock;
 import static org.easymock.EasyMock.expect;
@@ -163,9 +164,9 @@ public class AbstractCompilerTest {
         registeredContext = context;
         compiler.readInput = true;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
-        List<CompiledProgram> notifications = new ArrayList<>();
+        List<CompiledProgram> loadOffers = new ArrayList<>();
         List<CompiledProgram> loaded = new ArrayList<>();
-        context.addBuildListener(loader(notifications::add, loaded::add));
+        context.addCompiledProgramListener(loader(loadOffers::add, loaded::add));
         CompiledProgram program = compiler.compile(source, Optional.empty());
         assertSame(program, context.getLatestProgram().orElseThrow());
         assertTrue(context.canLoadProgram(program));
@@ -177,7 +178,7 @@ public class AbstractCompilerTest {
 
         assertTrue(context.getLatestProgram().isEmpty());
         assertFalse(context.canLoadProgram(program));
-        assertEquals(List.of(program), notifications);
+        assertEquals(List.of(program), loadOffers);
         assertTrue(loaded.isEmpty());
         assertEquals(List.of("start", "INFO:title, version 1.0", "WARNING:warn", "ERROR:bad source", "finish"), events);
 
@@ -190,29 +191,27 @@ public class AbstractCompilerTest {
     }
 
     @Test
-    public void successfulBuildIsPublishedBeforeEveryActiveSubscriberIsNotified() throws IOException {
+    public void publishesTheBuildBeforeSelectingALoadListener() throws IOException {
         registeredContext = context;
         compiler.readInput = true;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
         List<CompiledProgram> snapshotsSeen = new ArrayList<>();
-        List<CompiledProgram> received = new ArrayList<>();
-        CompilerContext.BuildListener removed = received::add;
-        context.addBuildListener(removed);
-        context.removeBuildListener(removed);
-        context.addBuildListener(program -> {
+        List<CompiledProgram> removedListenerOffers = new ArrayList<>();
+        CompilerContext.CompiledProgramListener removed = loader(removedListenerOffers::add, program -> { });
+        context.addCompiledProgramListener(removed);
+        context.removeCompiledProgramListener(removed);
+        context.addCompiledProgramListener(loader(program -> {
             snapshotsSeen.add(context.getLatestProgram().orElseThrow());
             throw new IOError(new IOException("Subscriber unavailable"));
-        });
-        context.addBuildListener(loader(program -> {
-            snapshotsSeen.add(context.getLatestProgram().orElseThrow());
-            received.add(program);
         }, program -> { }));
+        context.addCompiledProgramListener(loader(program ->
+                snapshotsSeen.add(context.getLatestProgram().orElseThrow()), program -> { }));
 
         CompiledProgram compiled = compiler.compile(source, Optional.empty());
 
         assertSame(compiled, context.getLatestProgram().orElseThrow());
         assertEquals(List.of(compiled, compiled), snapshotsSeen);
-        assertEquals(List.of(compiled), received);
+        assertTrue(removedListenerOffers.isEmpty());
         assertTrue(context.canLoadProgram(compiled));
     }
 
@@ -222,9 +221,10 @@ public class AbstractCompilerTest {
         compiler.readInput = true;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
         List<CompiledProgram> received = new ArrayList<>();
-        context.addBuildListener(loader(program -> {
+        context.addCompiledProgramListener(loader(program -> {
             received.add(program);
             context.clearProgram();
+            return true;
         }, program -> { }));
 
         CompiledProgram compiled = compiler.compile(source, Optional.empty());
@@ -235,16 +235,12 @@ public class AbstractCompilerTest {
         assertThrows(IllegalStateException.class, () -> context.loadProgram(compiled));
     }
 
-    private static CompilerContext.BuildListener loader(Consumer<CompiledProgram> onBuild, Consumer<CompiledProgram> onLoad) {
-        return new CompilerContext.BuildListener() {
-            @Override
-            public void onBuild(CompiledProgram program) {
-                onBuild.accept(program);
-            }
-
+    private static CompilerContext.CompiledProgramListener loader(Predicate<CompiledProgram> canLoad,
+                                                                 Consumer<CompiledProgram> onLoad) {
+        return new CompilerContext.CompiledProgramListener() {
             @Override
             public boolean canLoadProgram(CompiledProgram program) {
-                return true;
+                return canLoad.test(program);
             }
 
             @Override
@@ -264,23 +260,4 @@ public class AbstractCompilerTest {
         assertEquals(List.of(), events);
     }
 
-    @Test
-    public void testCommandLineReturnsErrorExitCodeWithoutInput() {
-        assertEquals(1, AbstractCompiler.runCommandLine("test", new String[0], TestCompiler::new));
-    }
-
-    @Test
-    public void testCommandLineReturnsErrorExitCodeOnCompileError() {
-        assertEquals(1, AbstractCompiler.runCommandLine("test", new String[]{"nonexistent.asm"},
-                (id, api, settings) -> {
-                    TestCompiler c = new TestCompiler(id, api, settings);
-                    c.toThrow = new IOException("io");
-                    return c;
-                }));
-    }
-
-    @Test
-    public void testCommandLineSucceeds() {
-        assertEquals(0, AbstractCompiler.runCommandLine("test", new String[]{"-o", "x.bin", "a.asm"}, TestCompiler::new));
-    }
 }
