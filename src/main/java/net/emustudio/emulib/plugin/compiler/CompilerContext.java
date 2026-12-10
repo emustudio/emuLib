@@ -28,12 +28,6 @@ public interface CompilerContext<C> extends Context {
 
     void removeCompiledProgramListener(CompiledProgramListener<C> listener);
 
-    /**
-     * Loads this published snapshot through its compatible subscriber. A caller that has
-     * already requested a load can still supply that snapshot after another build starts.
-     */
-    void loadProgram(CompiledProgram<?> program);
-
     /** Determines whether a published program can be loaded and loads it on request. */
     interface CompiledProgramListener<C> {
         default boolean canLoadProgram(CompiledProgram<C> program) {

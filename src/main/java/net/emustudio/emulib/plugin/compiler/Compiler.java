@@ -44,6 +44,15 @@ public interface Compiler extends Plugin {
      */
     void compile(Path inputPath, Optional<Path> outputPath);
 
+    /**
+     * Loads a program published by this compiler through the listener that accepted it.
+     * A queued load can still use its snapshot after another build.
+     *
+     * @param program the published snapshot
+     * @throws IllegalStateException if this compiler has no load target for the snapshot
+     */
+    void loadProgram(CompiledProgram<?> program);
+
     /** Resolves an output path using the preferred extension of the selected type. */
     default Path outputPath(Path inputPath, FileType type) {
         return FileType.replaceExtension(inputPath, getSourceFileTypes(), type.getExtensions().get(0));

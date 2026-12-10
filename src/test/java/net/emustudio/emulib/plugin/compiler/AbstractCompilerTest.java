@@ -53,7 +53,7 @@ public class AbstractCompilerTest {
             if (toThrow != null) throw toThrow;
             if (publication != null) {
                 byteCode[0] = (byte) readSource(input).charAt(0);
-                publication.setProgram(new CompiledProgram<>(new ByteCode(4, byteCode), OptionalInt.of(4), List.of(),
+                publishProgram(publication, new CompiledProgram<>(new ByteCode(4, byteCode), OptionalInt.of(4), List.of(),
                         sourceTexts(), getSourcePositionColumnUnit(),
                         List.of(new Artifact(output, getOutputFileTypes().get(0)))));
             }
@@ -176,7 +176,7 @@ public class AbstractCompilerTest {
         assertTrue(loaded.isEmpty());
         assertEquals(List.of("start", "INFO:title, version 1.0", "WARNING:warn", "ERROR:bad source", "finish"), events);
 
-        context.loadProgram(program);
+        compiler.loadProgram(program);
 
         assertEquals(List.of(program), loaded);
         ByteCode code = program.getPayload();
@@ -200,7 +200,7 @@ public class AbstractCompilerTest {
         context.addCompiledProgramListener(loader(program -> true, loaded::add));
         context.addPublicationListener((program, loadable) -> {
             publications.add(program);
-            if (loadable) context.loadProgram(program);
+            if (loadable) compiler.loadProgram(program);
         });
 
         compiler.compile(source, Optional.empty());
@@ -208,6 +208,8 @@ public class AbstractCompilerTest {
         assertEquals(1, publications.size());
         assertTrue(removedListenerOffers.isEmpty());
         assertEquals(publications, loaded);
+        TestCompiler otherCompiler = new TestCompiler(1, ApplicationApi.UNAVAILABLE, PluginSettings.UNAVAILABLE);
+        assertThrows(IllegalStateException.class, () -> otherCompiler.loadProgram(publications.get(0)));
     }
 
     @Test
@@ -225,7 +227,7 @@ public class AbstractCompilerTest {
 
         assertEquals(1, publications.size());
         assertEquals(List.of(false), loadAvailability);
-        assertThrows(IllegalStateException.class, () -> context.loadProgram(publications.get(0)));
+        assertThrows(IllegalStateException.class, () -> compiler.loadProgram(publications.get(0)));
     }
 
     @Test

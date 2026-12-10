@@ -6,14 +6,17 @@ import net.emustudio.emulib.plugin.AbstractPlugin;
 import net.emustudio.emulib.plugin.PluginDescriptor;
 import net.emustudio.emulib.application.ApplicationApi;
 import net.emustudio.emulib.application.settings.PluginSettings;
+import net.emustudio.emulib.plugin.compiler.CompilerContext.CompiledProgramListener;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 
 /**
@@ -28,6 +31,9 @@ import java.util.concurrent.CopyOnWriteArraySet;
  */
 public abstract class AbstractCompiler extends AbstractPlugin implements Compiler {
     private final Set<CompilerListener> listeners = new CopyOnWriteArraySet<>();
+    // Queued loads keep their snapshots alive. CompiledProgram uses identity equality.
+    private final Map<CompiledProgram<?>, CompiledProgramListener<?>> loadTargets =
+            Collections.synchronizedMap(new WeakHashMap<>());
     private Build build;
 
     /**
@@ -51,6 +57,25 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
      * @throws Exception on compilation error
      */
     protected abstract void compile(Path input, Path output) throws Exception;
+
+    /** Publishes a successful build through a context owned by this compiler. */
+    protected final <C> void publishProgram(AbstractCompilerContext<C> context, CompiledProgram<C> program) {
+        context.publish(program, target -> loadTargets.put(program, target));
+    }
+
+    @Override
+    public final void loadProgram(CompiledProgram<?> program) {
+        CompiledProgramListener<?> target = loadTargets.get(program);
+        if (target == null) throw new IllegalStateException("The compiler has no load target for this program");
+        loadAcceptedProgram(target, program);
+    }
+
+    private static <C> void loadAcceptedProgram(CompiledProgramListener<C> target, CompiledProgram<?> program) {
+        // The target was selected with this exact typed program during publication.
+        @SuppressWarnings("unchecked")
+        CompiledProgram<C> published = (CompiledProgram<C>) program;
+        target.loadProgram(published);
+    }
 
     @Override
     public final synchronized void compile(Path inputPath, Optional<Path> outputPath) {
