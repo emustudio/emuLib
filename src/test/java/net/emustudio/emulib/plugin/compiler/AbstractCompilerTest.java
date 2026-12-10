@@ -3,8 +3,10 @@
 package net.emustudio.emulib.plugin.compiler;
 
 import net.emustudio.emulib.application.ApplicationApi;
+import net.emustudio.emulib.application.ContextPool;
 import net.emustudio.emulib.io.FileType;
 import net.emustudio.emulib.application.settings.PluginSettings;
+import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -19,6 +21,9 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.function.Consumer;
 
+import static org.easymock.EasyMock.createMock;
+import static org.easymock.EasyMock.expect;
+import static org.easymock.EasyMock.replay;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -31,7 +36,7 @@ public class AbstractCompilerTest {
     static class TestCompiler extends AbstractCompiler {
         Exception toThrow;
         boolean reportsFailure;
-        AbstractCompilerContext outputContext;
+        boolean readInput;
         byte[] byteCode = {0};
 
         TestCompiler(long pluginID, ApplicationApi applicationApi, PluginSettings settings) {
@@ -39,14 +44,9 @@ public class AbstractCompilerTest {
         }
 
         @Override
-        protected Optional<AbstractCompilerContext> compilerContext() {
-            return Optional.ofNullable(outputContext);
-        }
-
-        @Override
         protected CompiledProgram compile(Path input, Path output) throws Exception {
             warning("warn");
-            if (outputContext != null) byteCode[0] = (byte) readSource(input).charAt(0);
+            if (readInput) byteCode[0] = (byte) readSource(input).charAt(0);
             if (reportsFailure) error("bad source");
             if (toThrow != null) throw toThrow;
             return new CompiledProgram(new CompiledProgram.ByteCode(4, byteCode), OptionalInt.of(4), List.of(),
@@ -73,7 +73,10 @@ public class AbstractCompilerTest {
 
     @Rule public TemporaryFolder temp = new TemporaryFolder();
 
-    private final TestCompiler compiler = new TestCompiler(0, ApplicationApi.UNAVAILABLE, PluginSettings.UNAVAILABLE);
+    private final ContextPool pool = createMock(ContextPool.class);
+    private final ApplicationApi api = createMock(ApplicationApi.class);
+    private final TestCompiler compiler = new TestCompiler(0, api, PluginSettings.UNAVAILABLE);
+    private CompilerContext registeredContext;
     private final AbstractCompilerContext context = new AbstractCompilerContext() {
         @Override
         public String getName() {
@@ -82,7 +85,11 @@ public class AbstractCompilerTest {
     };
     private final List<String> events = new ArrayList<>();
 
-    {
+    @Before
+    public void setUp() {
+        expect(api.getContextPool()).andReturn(pool).anyTimes();
+        expect(pool.findOwned(0L, CompilerContext.class)).andAnswer(() -> Optional.ofNullable(registeredContext)).anyTimes();
+        replay(api, pool);
         compiler.addCompilerListener(new CompilerListener() {
             @Override
             public void onStart() {
@@ -151,7 +158,8 @@ public class AbstractCompilerTest {
 
     @Test
     public void unsuccessfulBuildClearsPreviousProgramBeforeDiagnosticsBegin() throws IOException {
-        compiler.outputContext = context;
+        registeredContext = context;
+        compiler.readInput = true;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
         List<CompiledProgram> notifications = new ArrayList<>();
         List<CompiledProgram> loaded = new ArrayList<>();
@@ -181,7 +189,8 @@ public class AbstractCompilerTest {
 
     @Test
     public void successfulBuildIsPublishedBeforeEveryActiveSubscriberIsNotified() throws IOException {
-        compiler.outputContext = context;
+        registeredContext = context;
+        compiler.readInput = true;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
         List<CompiledProgram> snapshotsSeen = new ArrayList<>();
         List<CompiledProgram> received = new ArrayList<>();
@@ -207,7 +216,8 @@ public class AbstractCompilerTest {
 
     @Test
     public void aListenerCanClearTheProgramWhileTheLoadTargetIsBeingResolved() throws IOException {
-        compiler.outputContext = context;
+        registeredContext = context;
+        compiler.readInput = true;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
         List<CompiledProgram> received = new ArrayList<>();
         context.addBuildListener(loader(program -> {

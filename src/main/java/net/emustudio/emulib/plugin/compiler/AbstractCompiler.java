@@ -5,6 +5,7 @@ package net.emustudio.emulib.plugin.compiler;
 import net.emustudio.emulib.plugin.AbstractPlugin;
 import net.emustudio.emulib.plugin.PluginDescriptor;
 import net.emustudio.emulib.application.ApplicationApi;
+import net.emustudio.emulib.application.ContextPool;
 import net.emustudio.emulib.application.settings.PluginSettings;
 
 import java.io.IOException;
@@ -54,15 +55,14 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
      */
     protected abstract CompiledProgram compile(Path input, Path output) throws Exception;
 
-    /** Returns the optional publication context owned and registered by this compiler. */
-    protected Optional<AbstractCompilerContext> compilerContext() {
-        return Optional.empty();
-    }
-
     @Override
     public final synchronized CompiledProgram compile(Path inputPath, Optional<Path> outputPath) {
         if (build != null) throw new IllegalStateException("A build is already in progress");
-        AbstractCompilerContext context = compilerContext().orElse(null);
+        ContextPool pool = applicationApi.getContextPool();
+        AbstractCompilerContext context = pool == null ? null : pool.findOwned(pluginID, CompilerContext.class)
+                .filter(AbstractCompilerContext.class::isInstance)
+                .map(AbstractCompilerContext.class::cast)
+                .orElse(null);
         if (context != null) context.clearProgram();
         Build current = new Build();
         build = current;
