@@ -3,13 +3,13 @@
 package net.emustudio.emulib.plugin.compiler;
 
 import net.emustudio.emulib.application.ApplicationApi;
-import net.emustudio.emulib.application.ContextPool;
 import net.emustudio.emulib.io.FileType;
 import net.emustudio.emulib.application.settings.PluginSettings;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import java.io.IOError;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,9 +18,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 
-import static org.easymock.EasyMock.createMock;
-import static org.easymock.EasyMock.expect;
-import static org.easymock.EasyMock.replay;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -32,9 +29,15 @@ public class AbstractCompilerTest {
         Path output;
         boolean reportsFailure;
         boolean publish;
+        AbstractCompilerContext outputContext;
 
         TestCompiler(long pluginID, ApplicationApi applicationApi, PluginSettings settings) {
             super(pluginID, applicationApi, settings);
+        }
+
+        @Override
+        protected Optional<AbstractCompilerContext> compilerContext() {
+            return Optional.ofNullable(outputContext);
         }
 
         @Override
@@ -127,20 +130,14 @@ public class AbstractCompilerTest {
 
     @Test
     public void unsuccessfulBuildClearsPreviousProgramBeforeDiagnosticsBegin() throws IOException {
-        AbstractCompilerContext context = new AbstractCompilerContext() {
-            @Override
-            public String getName() {
-                return "Test compiler output";
-            }
-        };
-        ContextPool pool = createMock(ContextPool.class);
-        ApplicationApi api = createMock(ApplicationApi.class);
-        expect(api.getContextPool()).andReturn(pool);
-        pool.register(15, context, CompilerContext.class);
-        replay(api, pool);
-        TestCompiler compiler = new TestCompiler(15, api, PluginSettings.UNAVAILABLE);
-        compiler.registerCompilerContext(context);
-        compiler.publish = true;
+        AbstractCompilerContext context = outputContext();
+        TestCompiler compiler = publishingCompiler(context);
+        List<CompiledProgram> notifications = new ArrayList<>();
+        List<CompiledProgram> loaded = new ArrayList<>();
+        context.addBuildListener(program -> {
+            notifications.add(program);
+            return Optional.of(() -> loaded.add(program));
+        });
         Path source = temp.newFile("program.asm").toPath();
         Files.writeString(source, "A");
         List<Boolean> emptyAtStart = new ArrayList<>();
@@ -156,8 +153,11 @@ public class AbstractCompilerTest {
 
         Compiler.BuildOutcome first = compiler.compile(source, Optional.empty());
         CompiledProgram program = context.getLatestProgram().orElseThrow();
+        CompilerContext.LoadAction offer = context.getLoadActions(program).get(0);
 
         assertEquals(Compiler.BuildOutcome.SUCCESS, first);
+        assertEquals(List.of(program), notifications);
+        assertTrue(loaded.isEmpty());
         CompiledProgram.ByteCode code = (CompiledProgram.ByteCode) program.getPayload();
         assertArrayEquals(new byte[] {65}, code.getBlocks().get(0).getData());
         assertEquals("A", program.getSourceTexts().get(source));
@@ -170,8 +170,63 @@ public class AbstractCompilerTest {
         assertEquals(Compiler.BuildOutcome.FAILURE, second);
         assertEquals(List.of(true, true), emptyAtStart);
         assertTrue(context.getLatestProgram().isEmpty());
+        assertTrue(context.getLoadActions(program).isEmpty());
+        assertEquals(List.of(program), notifications);
+
+        offer.load();
+
+        assertEquals(List.of(program), loaded);
         assertArrayEquals(new byte[] {65}, code.getBlocks().get(0).getData());
         assertEquals("A", program.getSourceTexts().get(source));
+    }
+
+    @Test
+    public void successfulBuildIsPublishedBeforeEveryActiveSubscriberIsNotified() throws IOException {
+        AbstractCompilerContext context = outputContext();
+        TestCompiler compiler = publishingCompiler(context);
+        Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
+        List<CompiledProgram> snapshotsSeen = new ArrayList<>();
+        List<CompiledProgram> callbackPrograms = new ArrayList<>();
+        CompilerContext.BuildListener removed = program -> {
+            callbackPrograms.add(program);
+            return Optional.empty();
+        };
+        context.addBuildListener(removed);
+        context.removeBuildListener(removed);
+        context.addBuildListener(program -> {
+            snapshotsSeen.add(context.getLatestProgram().orElseThrow());
+            callbackPrograms.add(program);
+            throw new IOError(new IOException("Subscriber unavailable"));
+        });
+        context.addBuildListener(program -> {
+            snapshotsSeen.add(context.getLatestProgram().orElseThrow());
+            callbackPrograms.add(program);
+            return Optional.of(() -> { });
+        });
+
+        Compiler.BuildOutcome outcome = compiler.compile(source, Optional.empty());
+
+        CompiledProgram published = context.getLatestProgram().orElseThrow();
+        assertEquals(Compiler.BuildOutcome.SUCCESS, outcome);
+        assertEquals(List.of(published, published), snapshotsSeen);
+        assertEquals(List.of(published, published), callbackPrograms);
+        assertEquals(1, context.getLoadActions(published).size());
+    }
+
+    private static AbstractCompilerContext outputContext() {
+        return new AbstractCompilerContext() {
+            @Override
+            public String getName() {
+                return "Test compiler output";
+            }
+        };
+    }
+
+    private static TestCompiler publishingCompiler(AbstractCompilerContext context) {
+        TestCompiler compiler = new TestCompiler(15, ApplicationApi.UNAVAILABLE, PluginSettings.UNAVAILABLE);
+        compiler.outputContext = context;
+        compiler.publish = true;
+        return compiler;
     }
 
     @Test

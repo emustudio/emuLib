@@ -5,7 +5,6 @@ package net.emustudio.emulib.plugin.compiler;
 import net.emustudio.emulib.plugin.AbstractPlugin;
 import net.emustudio.emulib.plugin.PluginDescriptor;
 import net.emustudio.emulib.application.ApplicationApi;
-import net.emustudio.emulib.application.ContextPool;
 import net.emustudio.emulib.application.annotations.MemoryAnnotations;
 import net.emustudio.emulib.application.settings.PluginSettings;
 
@@ -15,7 +14,6 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -33,7 +31,6 @@ import java.util.concurrent.CopyOnWriteArraySet;
  */
 public abstract class AbstractCompiler extends AbstractPlugin implements Compiler {
     private final Set<CompilerListener> listeners = new CopyOnWriteArraySet<>();
-    private AbstractCompilerContext compilerContext;
     private Build build;
 
     /**
@@ -58,19 +55,15 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
      */
     protected abstract void compile(Path input, Path output) throws Exception;
 
-    /** Registers the optional context supplied by this compiler. */
-    protected final void registerCompilerContext(AbstractCompilerContext context) {
-        ContextPool pool = applicationApi.getContextPool();
-        if (pool != null) {
-            pool.register(pluginID, Objects.requireNonNull(context), CompilerContext.class);
-            compilerContext = context;
-        }
+    /** Returns the optional publication context owned and registered by this compiler. */
+    protected Optional<AbstractCompilerContext> compilerContext() {
+        return Optional.empty();
     }
 
     /** Supplies the program for this build. It becomes visible only after a successful completion. */
     protected final void publishProgram(CompiledProgram.Payload payload, OptionalInt entryPoint,
                                         List<MemoryAnnotations.Entry> mappings, List<CompiledProgram.Artifact> artifacts) {
-        if (compilerContext != null) {
+        if (build.context != null) {
             build.program = new CompiledProgram(payload, entryPoint, mappings, build.sourceTexts,
                     getSourcePositionColumnUnit(), artifacts);
         }
@@ -79,16 +72,17 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
     @Override
     public final synchronized BuildOutcome compile(Path inputPath, Optional<Path> outputPath) {
         if (build != null) throw new IllegalStateException("A build is already in progress");
-        if (compilerContext != null) compilerContext.clearProgram();
-        build = new Build();
-        Build current = build;
+        AbstractCompilerContext context = compilerContext().orElse(null);
+        if (context != null) context.clearProgram();
+        Build current = new Build(context);
+        build = current;
         try {
             listeners.forEach(CompilerListener::onStart);
             PluginDescriptor descriptor = getPluginDescriptor();
             info(descriptor.title() + ", version " + descriptor.version());
             compile(inputPath, outputPath.orElseGet(() -> outputPath(inputPath, getOutputFileTypes().get(0))));
-            if (compilerContext != null && !current.failed && current.program != null) {
-                compilerContext.setProgram(current.program);
+            if (context != null && !current.failed && current.program != null) {
+                context.setProgram(current.program);
             }
         } catch (CompileException e) {
             error(e.position, e.getMessage());
@@ -148,9 +142,14 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
     }
 
     private static final class Build {
+        private final AbstractCompilerContext context;
         private final Map<Path, String> sourceTexts = new LinkedHashMap<>();
         private CompiledProgram program;
         private boolean failed;
+
+        private Build(AbstractCompilerContext context) {
+            this.context = context;
+        }
     }
 
     /**
