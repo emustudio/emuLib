@@ -9,6 +9,7 @@ import net.emustudio.emulib.plugin.device.DeviceContext;
 import net.emustudio.emulib.plugin.memory.MemoryContext;
 
 import javax.annotation.concurrent.NotThreadSafe;
+import java.util.regex.Pattern;
 
 /**
  * Context pool manages contexts of all plugins.
@@ -19,6 +20,15 @@ import javax.annotation.concurrent.NotThreadSafe;
  */
 @NotThreadSafe
 public interface ContextPool {
+    String DEFAULT_PORT = "default";
+
+    /** Validates and returns a context port ID. */
+    static String requirePortId(String portId) {
+        if (portId == null || !Pattern.matches("[a-z][a-z0-9-]{0,31}", portId)) {
+            throw new IllegalArgumentException("Invalid context port ID: " + portId);
+        }
+        return portId;
+    }
 
     /**
      * Register plugin context.
@@ -26,15 +36,25 @@ public interface ContextPool {
      * Context interface is the "key" under which the context object is registered. Lookup is by exact interface, so
      * register memory under {@link MemoryContext} for {@link #getMemory}, and devices under {@link DeviceContext}
      * for lookup by their declared value types.
-     * Contexts registered under the same interface (by any plugin) are indexed from 0 in registration order.
+     * Registers on {@link #DEFAULT_PORT}.
      *
      * @param pluginID         owner plugin ID
      * @param context          the context object
      * @param contextInterface context interface implemented by the context object
      * @throws IllegalArgumentException if contextInterface is not an interface or context does not implement it
-     * @throws IllegalStateException    if the context is already registered
+     * @throws IllegalStateException if the owner already registered a context on the default port and exact interface
      */
-    void register(long pluginID, Context context, Class<? extends Context> contextInterface);
+    default void register(long pluginID, Context context, Class<? extends Context> contextInterface) {
+        register(pluginID, DEFAULT_PORT, context, contextInterface);
+    }
+
+    /**
+     * Registers a context on an explicit port. The same context may be registered on distinct ports.
+     *
+     * @throws IllegalArgumentException if the port ID or context interface is invalid
+     * @throws IllegalStateException if the owner already registered a context on this port and exact interface
+     */
+    void register(long pluginID, String portID, Context context, Class<? extends Context> contextInterface);
 
     /**
      * Unregisters all contexts of the plugin registered under given context interface.
@@ -46,21 +66,18 @@ public interface ContextPool {
     boolean unregister(long pluginID, Class<? extends Context> contextInterface);
 
     /**
-     * Get registered context of a plugin connected to the requesting plugin.
-     * For index -1, use the requesting plugin's own registration if no connected provider is accessible.
+     * Resolves a context through the requesting plugin's explicitly selected local port.
      *
-     * @param <T>              context type
-     * @param pluginID         requesting plugin ID
-     * @param contextInterface context interface
-     * @param index            0-based index of the context object, or -1 for the first accessible one
-     * @return plugin context
-     * @throws ContextNotFoundException if the context does not exist or the plugin is not allowed to get it
+     * @throws IllegalArgumentException if the port ID or context interface is invalid
+     * @throws ContextNotFoundException if no connected registration matches
+     * @throws AmbiguousContextException if more than one connected registration matches
      */
-    <T extends Context> T get(long pluginID, Class<T> contextInterface, int index) throws ContextNotFoundException;
+    <T extends Context> T get(long pluginID, Class<T> contextInterface, String localPortID)
+            throws ContextNotFoundException;
 
     /**
-     * Get the first accessible registered context, including the requesting plugin's own context as a fallback.
-     * Same as {@code get(pluginID, contextInterface, -1)}.
+     * Gets the first accessible default-port context through an ordinary connection, with the requesting
+     * plugin's own default-port context as a fallback.
      *
      * @param <T>              context type
      * @param pluginID         requesting plugin ID
@@ -68,9 +85,7 @@ public interface ContextPool {
      * @return plugin context
      * @throws ContextNotFoundException if the context does not exist or the plugin is not allowed to get it
      */
-    default <T extends Context> T get(long pluginID, Class<T> contextInterface) throws ContextNotFoundException {
-        return get(pluginID, contextInterface, -1);
-    }
+    <T extends Context> T get(long pluginID, Class<T> contextInterface) throws ContextNotFoundException;
 
     /**
      * Get first accessible memory context with given cell type.
@@ -111,24 +126,17 @@ public interface ContextPool {
     }
 
     /**
-     * Looks up a device registered under {@link DeviceContext} and checks its declared read and write types.
+     * Looks up the first accessible device registered under {@link DeviceContext} and checks its declared read and write types.
      * Use the device-specific interface to look up endpoints with parameterized value types.
      *
      * @param pluginID requesting plugin ID
      * @param readType expected read value class
      * @param writeType expected write value class
-     * @param index index in device registration order, or -1 for the first accessible device
      * @param <R> read value type
      * @param <W> write value type
      * @return the accessible device with the specified value types
      * @throws ContextNotFoundException if the device is unavailable or either declared value type differs
      */
-    <R, W> DeviceContext<R, W> getDevice(long pluginID, Class<R> readType, Class<W> writeType, int index)
+    <R, W> DeviceContext<R, W> getDevice(long pluginID, Class<R> readType, Class<W> writeType)
             throws ContextNotFoundException;
-
-    /** Looks up the first accessible device and checks its declared value types. */
-    default <R, W> DeviceContext<R, W> getDevice(long pluginID, Class<R> readType, Class<W> writeType)
-            throws ContextNotFoundException {
-        return getDevice(pluginID, readType, writeType, -1);
-    }
 }

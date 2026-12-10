@@ -346,8 +346,21 @@ edits or coordinate them with CPU steps.
 === Context exchange
 
 Contexts are the only plugin-to-plugin API. A plugin registers a context during
-construction; another plugin resolves it during `initialize()`. `ContextPool` is
-implemented by emuStudio but operates on plugin-owned context types.
+construction. Another plugin resolves it during `initialize()`. emuStudio
+implements `ContextPool`, which operates on plugin-owned context types.
+
+A registration is unique to its plugin instance, exact context interface, and
+port. Registration without a port ID uses `default`. Ordinary lookup finds the
+first accessible context through a default-to-default connection and falls back
+to the requesting plugin's own default-port context. To select a specific
+connection, use a named local port, for example
+`get(pluginId, TapeContext.class, "input")`. The connection must lead to exactly
+one registration with the requested interface and remote port.
+
+Declare the local port with `port` in the descriptor's `requires` entry and
+the provider port in its `provides` entry. Omit `port` for an ordinary lookup
+or a default-port registration. The computer config file connects the two
+endpoints with `from_port` and `to_port`. An omitted endpoint uses `default`.
 
 [plantuml,c4-l4-context,svg]
 ....
@@ -366,9 +379,9 @@ Context <|-- DeviceContext
 ContextPool o--> "*" Context : registers and resolves
 
 note right of ContextPool
-  Registration key: context interface
-  Owner/permission key: plugin ID
-  Multiple implementations: 0-based index
+  Registration key: plugin ID, exact interface, port
+  Ordinary lookup: first accessible default port
+  Named lookup: one match at the connected endpoint
 end note
 @enduml
 ....

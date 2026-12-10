@@ -6,7 +6,9 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -53,6 +55,76 @@ public class PluginDescriptorTest {
             assertEquals("9.8.7", other.version());
             assertEquals("© Two", other.copyright());
         }
+    }
+
+    @Test
+    public void distinguishesOrdinaryLookupFromExplicitDefaultPort() throws Exception {
+        String contexts = "[[requires]]\ninterface = \"example.Tape\"\n"
+                + "[[requires]]\ninterface = \"example.Tape\"\nport = \"default\"\n";
+
+        var requirements = parseContexts(contexts).requires().orElseThrow();
+
+        assertTrue(requirements.get(0).port().isEmpty());
+        assertEquals("default", requirements.get(1).port().orElseThrow());
+    }
+
+    @Test
+    public void rejectsDuplicateRegistrationOnDefaultPort() {
+        String contexts = "[[provides]]\ninterface = \"example.Tape\"\n"
+                + "[[provides]]\ninterface = \"example.Tape\"\nport = \"default\"\n";
+
+        IOException failure = assertThrows(IOException.class, () -> parseContexts(contexts));
+
+        assertTrue(failure.getMessage().contains("Duplicate provides entry for example.Tape on default"));
+    }
+
+    @Test
+    public void preservesDistinctNamedPortsForTheSameInterface() throws Exception {
+        String contexts = "[[provides]]\ninterface = \"example.Tape\"\nport = \"read-head\"\n"
+                + "[[provides]]\ninterface = \"example.Tape\"\nport = \"write-head\"\n"
+                + "[[requires]]\ninterface = \"example.Tape\"\nport = \"input\"\n"
+                + "[[requires]]\ninterface = \"example.Tape\"\nport = \"output\"\n";
+
+        PluginDescriptor descriptor = parseContexts(contexts);
+
+        var provides = descriptor.provides().orElseThrow();
+        var requires = descriptor.requires().orElseThrow();
+        assertEquals("read-head", provides.get(0).port().orElseThrow());
+        assertEquals("write-head", provides.get(1).port().orElseThrow());
+        assertEquals("input", requires.get(0).port().orElseThrow());
+        assertEquals("output", requires.get(1).port().orElseThrow());
+    }
+
+    @Test
+    public void rejectsRepeatedNamedProvidedPort() {
+        String entry = "[[provides]]\ninterface = \"example.Tape\"\nport = \"read-head\"\n";
+
+        IOException failure = assertThrows(IOException.class, () -> parseContexts(entry + entry));
+
+        assertTrue(failure.getMessage().contains("Duplicate provides entry for example.Tape on read-head"));
+    }
+
+    @Test
+    public void rejectsRepeatedNamedRequiredPort() {
+        String entry = "[[requires]]\ninterface = \"example.Tape\"\nport = \"input\"\n";
+
+        IOException failure = assertThrows(IOException.class, () -> parseContexts(entry + entry));
+
+        assertTrue(failure.getMessage().contains("Duplicate requires entry for example.Tape on input"));
+    }
+
+    @Test
+    public void rejectsInvalidPortIdInDescriptor() {
+        String contexts = "[[requires]]\ninterface = \"example.Tape\"\nport = \"Input tape\"\n";
+
+        IOException failure = assertThrows(IOException.class, () -> parseContexts(contexts));
+
+        assertTrue(failure.getMessage().contains("Invalid context port ID: Input tape"));
+    }
+
+    private static PluginDescriptor parseContexts(String contexts) throws IOException {
+        return PluginDescriptor.parse(new StringReader(
+                "pluginClass = \"example.TapePlugin\"\ntype = \"device\"\ntitle = \"Tape\"\n" + contexts));
     }
 
     private static void writePluginJar(Path path, Class<? extends Plugin> type, String metadata) throws Exception {
