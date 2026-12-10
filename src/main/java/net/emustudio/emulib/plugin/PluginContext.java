@@ -3,8 +3,10 @@
 package net.emustudio.emulib.plugin;
 
 import com.electronwill.nightconfig.core.UnmodifiableConfig;
+import net.emustudio.emulib.application.ContextPool;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /** One context registration or lookup declared in a plugin descriptor. */
@@ -13,7 +15,7 @@ public final class PluginContext {
             "\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*(\\.\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*)+");
 
     private final String interfaceName;
-    private final int index;
+    private final Optional<String> port;
     private final String cellType;
     private final String readType;
     private final String writeType;
@@ -22,15 +24,9 @@ public final class PluginContext {
 
     PluginContext(UnmodifiableConfig config, boolean registration) {
         interfaceName = javaName(PluginDescriptor.requiredString(config, "interface"));
-        Object value = config.get("index");
-        if (!(value instanceof Integer || value instanceof Long)
-                || ((Number) value).longValue() < (registration ? 0 : -1)
-                || ((Number) value).longValue() > Integer.MAX_VALUE) {
-            throw new IllegalArgumentException("Expected "
-                    + (registration ? "a nonnegative registration index" : "a lookup index of -1 or greater")
-                    + " for " + interfaceName);
-        }
-        index = ((Number) value).intValue();
+        port = config.contains("port")
+                ? Optional.of(ContextPool.requirePortId(PluginDescriptor.requiredString(config, "port")))
+                : Optional.empty();
         cellType = optionalJavaName(config, "cellType");
         readType = optionalJavaName(config, "readType");
         writeType = optionalJavaName(config, "writeType");
@@ -46,8 +42,9 @@ public final class PluginContext {
         return interfaceName;
     }
 
-    public int index() {
-        return index;
+    /** Returns the explicit port, or empty for a default registration or a first-accessible lookup. */
+    public Optional<String> port() {
+        return port;
     }
 
     public String cellType() {
@@ -71,7 +68,7 @@ public final class PluginContext {
     }
 
     public String lookupDescription() {
-        String selection = index == -1 ? "first accessible" : "index " + index;
+        String selection = port.map(id -> "port " + id).orElse("first accessible");
         var types = List.of(cellType, readType, writeType);
         var details = new java.util.ArrayList<String>();
         String[] kind = {"cell", "read", "write"};

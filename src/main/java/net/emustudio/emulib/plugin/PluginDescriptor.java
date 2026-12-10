@@ -5,6 +5,7 @@ package net.emustudio.emulib.plugin;
 import com.electronwill.nightconfig.core.UnmodifiableConfig;
 import com.electronwill.nightconfig.core.io.ParsingException;
 import com.electronwill.nightconfig.toml.TomlParser;
+import net.emustudio.emulib.application.ContextPool;
 import net.emustudio.emulib.plugin.annotations.PLUGIN_TYPE;
 
 import java.io.IOException;
@@ -19,10 +20,12 @@ import java.security.CodeSource;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
@@ -233,15 +236,16 @@ public final class PluginDescriptor {
             throw new IllegalArgumentException("Expected an array of context entries for " + key);
         }
         List<PluginContext> contexts = new ArrayList<>();
-        Map<String, Integer> counts = new HashMap<>();
+        Map<String, Set<Optional<String>>> portsByInterface = new HashMap<>();
         for (Object entry : (List<?>) value) {
             if (!(entry instanceof UnmodifiableConfig)) {
                 throw new IllegalArgumentException("Expected a context entry for " + key);
             }
             PluginContext context = new PluginContext((UnmodifiableConfig) entry, registration);
-            if (registration && context.index() != counts.merge(context.interfaceName(), 1, Integer::sum) - 1) {
-                throw new IllegalArgumentException("Registration indexes must start at zero and follow registration order for "
-                        + context.interfaceName());
+            Optional<String> port = context.port().or(() -> registration ? Optional.of(ContextPool.DEFAULT_PORT) : Optional.empty());
+            if (!portsByInterface.computeIfAbsent(context.interfaceName(), ignored -> new HashSet<>()).add(port)) {
+                throw new IllegalArgumentException("Duplicate " + key + " entry for " + context.interfaceName()
+                        + " on " + port.orElse("the first accessible port"));
             }
             contexts.add(context);
         }

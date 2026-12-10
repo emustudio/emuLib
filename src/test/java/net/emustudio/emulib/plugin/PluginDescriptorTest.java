@@ -6,7 +6,9 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -53,6 +55,41 @@ public class PluginDescriptorTest {
             assertEquals("9.8.7", other.version());
             assertEquals("© Two", other.copyright());
         }
+    }
+
+    @Test
+    public void distinguishesOrdinaryLookupFromExplicitDefaultPort() throws Exception {
+        String contexts = "[[requires]]\ninterface = \"example.Tape\"\n"
+                + "[[requires]]\ninterface = \"example.Tape\"\nport = \"default\"\n";
+
+        var requirements = parseContexts(contexts).requires().orElseThrow();
+
+        assertTrue(requirements.get(0).port().isEmpty());
+        assertEquals("default", requirements.get(1).port().orElseThrow());
+    }
+
+    @Test
+    public void rejectsDuplicateRegistrationOnDefaultPort() {
+        String contexts = "[[provides]]\ninterface = \"example.Tape\"\n"
+                + "[[provides]]\ninterface = \"example.Tape\"\nport = \"default\"\n";
+
+        IOException failure = assertThrows(IOException.class, () -> parseContexts(contexts));
+
+        assertTrue(failure.getMessage().contains("Duplicate provides entry for example.Tape on default"));
+    }
+
+    @Test
+    public void rejectsInvalidPortIdInDescriptor() {
+        String contexts = "[[requires]]\ninterface = \"example.Tape\"\nport = \"Input tape\"\n";
+
+        IOException failure = assertThrows(IOException.class, () -> parseContexts(contexts));
+
+        assertTrue(failure.getMessage().contains("Invalid context port ID: Input tape"));
+    }
+
+    private static PluginDescriptor parseContexts(String contexts) throws IOException {
+        return PluginDescriptor.parse(new StringReader(
+                "pluginClass = \"example.TapePlugin\"\ntype = \"device\"\ntitle = \"Tape\"\n" + contexts));
     }
 
     private static void writePluginJar(Path path, Class<? extends Plugin> type, String metadata) throws Exception {

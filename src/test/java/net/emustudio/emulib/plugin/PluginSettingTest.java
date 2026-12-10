@@ -44,14 +44,6 @@ public class PluginSettingTest {
                 parseValue("[{ name = 3 }]"), null));
     }
 
-    @Test
-    public void rejectsDescriptorsWithMissingOrNonSequentialIndexes() {
-        assertThrows(IOException.class, () -> descriptor(
-                "[[requires]]\ninterface = \"example.Context\""));
-        assertThrows(IOException.class, () -> descriptor(
-                "[[provides]]\ninterface = \"example.Context\"\nindex = 1"));
-    }
-
     private static PluginSetting tableList() throws IOException {
         return descriptor("[settings.entries]\nlabel = \"Entries\"\ntype = \"list\"\n"
                 + "[settings.entries.items]\ntype = \"table\"\n"

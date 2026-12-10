@@ -9,6 +9,7 @@ import net.emustudio.emulib.plugin.device.DeviceContext;
 import net.emustudio.emulib.plugin.memory.MemoryContext;
 
 import javax.annotation.concurrent.NotThreadSafe;
+import java.util.regex.Pattern;
 
 /**
  * Context pool manages contexts of all plugins.
@@ -19,6 +20,15 @@ import javax.annotation.concurrent.NotThreadSafe;
  */
 @NotThreadSafe
 public interface ContextPool {
+    String DEFAULT_PORT = "default";
+
+    /** Validates and returns a context port ID. */
+    static String requirePortId(String portId) {
+        if (portId == null || !Pattern.matches("[a-z][a-z0-9-]{0,31}", portId)) {
+            throw new IllegalArgumentException("Invalid context port ID: " + portId);
+        }
+        return portId;
+    }
 
     /**
      * Register plugin context.
@@ -26,7 +36,8 @@ public interface ContextPool {
      * Context interface is the "key" under which the context object is registered. Lookup is by exact interface, so
      * register memory under {@link MemoryContext} for {@link #getMemory}, and devices under {@link DeviceContext}
      * for lookup by their declared value types.
-     * Contexts registered under the same interface (by any plugin) are indexed from 0 in registration order.
+     * Registers on {@link #DEFAULT_PORT} using the original registration rules, which can allow several
+     * distinct contexts on the same interface.
      *
      * @param pluginID         owner plugin ID
      * @param context          the context object
@@ -35,6 +46,14 @@ public interface ContextPool {
      * @throws IllegalStateException    if the context is already registered
      */
     void register(long pluginID, Context context, Class<? extends Context> contextInterface);
+
+    /**
+     * Registers a context on an explicit port.
+     *
+     * @throws IllegalArgumentException if the port ID or context interface is invalid
+     * @throws IllegalStateException if the owner already registered a context on this port and exact interface
+     */
+    void register(long pluginID, String portID, Context context, Class<? extends Context> contextInterface);
 
     /**
      * Unregisters all contexts of the plugin registered under given context interface.
@@ -55,8 +74,20 @@ public interface ContextPool {
      * @param index            0-based index of the context object, or -1 for the first accessible one
      * @return plugin context
      * @throws ContextNotFoundException if the context does not exist or the plugin is not allowed to get it
+     * @deprecated Use a named port to select a specific context or the unindexed overload for ordinary lookup.
      */
+    @Deprecated
     <T extends Context> T get(long pluginID, Class<T> contextInterface, int index) throws ContextNotFoundException;
+
+    /**
+     * Resolves a context through the requesting plugin's explicitly selected local port.
+     *
+     * @throws IllegalArgumentException if the port ID or context interface is invalid
+     * @throws ContextNotFoundException if no connected registration matches
+     * @throws AmbiguousContextException if more than one connected registration matches
+     */
+    <T extends Context> T get(long pluginID, Class<T> contextInterface, String localPortID)
+            throws ContextNotFoundException;
 
     /**
      * Get the first accessible registered context, including the requesting plugin's own context as a fallback.
@@ -122,7 +153,9 @@ public interface ContextPool {
      * @param <W> write value type
      * @return the accessible device with the specified value types
      * @throws ContextNotFoundException if the device is unavailable or either declared value type differs
+     * @deprecated Use an exact device interface and a named port to select a specific device.
      */
+    @Deprecated
     <R, W> DeviceContext<R, W> getDevice(long pluginID, Class<R> readType, Class<W> writeType, int index)
             throws ContextNotFoundException;
 
