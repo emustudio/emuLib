@@ -58,16 +58,6 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
      */
     protected abstract void compile(Path input, Path output) throws Exception;
 
-    /** Registers the optional context with the default implementation. */
-    protected final void registerCompilerContext() {
-        registerCompilerContext(new AbstractCompilerContext() {
-            @Override
-            public String getName() {
-                return "Compiler program";
-            }
-        });
-    }
-
     /** Registers the optional context supplied by this compiler. */
     protected final void registerCompilerContext(AbstractCompilerContext context) {
         ContextPool pool = applicationApi.getContextPool();
