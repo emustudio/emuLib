@@ -79,6 +79,41 @@ public class PluginDescriptorTest {
     }
 
     @Test
+    public void preservesDistinctNamedPortsForTheSameInterface() throws Exception {
+        String contexts = "[[provides]]\ninterface = \"example.Tape\"\nport = \"read-head\"\n"
+                + "[[provides]]\ninterface = \"example.Tape\"\nport = \"write-head\"\n"
+                + "[[requires]]\ninterface = \"example.Tape\"\nport = \"input\"\n"
+                + "[[requires]]\ninterface = \"example.Tape\"\nport = \"output\"\n";
+
+        PluginDescriptor descriptor = parseContexts(contexts);
+
+        var provides = descriptor.provides().orElseThrow();
+        var requires = descriptor.requires().orElseThrow();
+        assertEquals("read-head", provides.get(0).port().orElseThrow());
+        assertEquals("write-head", provides.get(1).port().orElseThrow());
+        assertEquals("input", requires.get(0).port().orElseThrow());
+        assertEquals("output", requires.get(1).port().orElseThrow());
+    }
+
+    @Test
+    public void rejectsRepeatedNamedProvidedPort() {
+        String entry = "[[provides]]\ninterface = \"example.Tape\"\nport = \"read-head\"\n";
+
+        IOException failure = assertThrows(IOException.class, () -> parseContexts(entry + entry));
+
+        assertTrue(failure.getMessage().contains("Duplicate provides entry for example.Tape on read-head"));
+    }
+
+    @Test
+    public void rejectsRepeatedNamedRequiredPort() {
+        String entry = "[[requires]]\ninterface = \"example.Tape\"\nport = \"input\"\n";
+
+        IOException failure = assertThrows(IOException.class, () -> parseContexts(entry + entry));
+
+        assertTrue(failure.getMessage().contains("Duplicate requires entry for example.Tape on input"));
+    }
+
+    @Test
     public void rejectsInvalidPortIdInDescriptor() {
         String contexts = "[[requires]]\ninterface = \"example.Tape\"\nport = \"Input tape\"\n";
 
