@@ -40,10 +40,9 @@ public interface Compiler extends Plugin {
      *
      * @param inputPath  input file path (source code)
      * @param outputPath optional output file path
-     * @return the immutable compiled program
      * @throws CompileException if compilation fails
      */
-    CompiledProgram<?> compile(Path inputPath, Optional<Path> outputPath);
+    void compile(Path inputPath, Optional<Path> outputPath);
 
     /** Resolves an output path using the preferred extension of the selected type. */
     default Path outputPath(Path inputPath, FileType type) {

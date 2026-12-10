@@ -14,7 +14,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 
 /** Thread-safe latest-build storage for compiler contexts. */
-public abstract class AbstractCompilerContext<C> implements CompilerContext<C> {
+public abstract class AbstractCompilerContext<C> implements CompilerContext<C>, CompilerListener {
     private static final Logger LOGGER = LoggerFactory.getLogger(AbstractCompilerContext.class);
     private final Class<C> payloadClass;
     private final Set<CompiledProgramListener<C>> listeners = new CopyOnWriteArraySet<>();
@@ -68,7 +68,17 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C> {
         publication = null;
     }
 
-    protected final synchronized void setProgram(CompiledProgram<C> program) {
+    @Override
+    public final void onStart() {
+        clearProgram();
+    }
+
+    @Override
+    public final void onMessage(CompilerMessage message) {
+    }
+
+    /** Publishes a successful build produced by the compiler that owns this context. */
+    public final synchronized void setProgram(CompiledProgram<C> program) {
         Publication current = new Publication(Objects.requireNonNull(program));
         publication = current;
         for (CompiledProgramListener<C> listener : listeners) {
