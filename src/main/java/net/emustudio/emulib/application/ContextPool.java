@@ -8,7 +8,6 @@ import net.emustudio.emulib.plugin.device.DeviceContext;
 import net.emustudio.emulib.plugin.memory.MemoryContext;
 
 import javax.annotation.concurrent.NotThreadSafe;
-import java.util.Optional;
 
 /**
  * Context pool manages contexts of all plugins.
@@ -56,13 +55,6 @@ public interface ContextPool {
      * @throws ContextNotFoundException if the context does not exist or the plugin is not allowed to get it
      */
     <T extends Context> T get(long pluginID, Class<T> contextInterface, int index) throws ContextNotFoundException;
-
-    /**
-     * Looks up an explicit context binding. Empty means the requesting index has no binding.
-     * An explicit binding that cannot be resolved raises {@link ContextNotFoundException}.
-     */
-    <T extends Context> Optional<T> getBound(long pluginID, Class<T> contextInterface, int index)
-            throws ContextNotFoundException;
 
     /**
      * Get first accessible registered context. Same as {@code get(pluginID, contextInterface, -1)}.
