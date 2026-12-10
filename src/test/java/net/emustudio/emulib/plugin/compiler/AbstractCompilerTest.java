@@ -3,6 +3,7 @@
 package net.emustudio.emulib.plugin.compiler;
 
 import net.emustudio.emulib.application.ApplicationApi;
+import net.emustudio.emulib.application.ContextNotFoundException;
 import net.emustudio.emulib.application.ContextPool;
 import net.emustudio.emulib.io.FileType;
 import net.emustudio.emulib.application.settings.PluginSettings;
@@ -86,9 +87,10 @@ public class AbstractCompilerTest {
     private final List<String> events = new ArrayList<>();
 
     @Before
-    public void setUp() {
+    public void setUp() throws ContextNotFoundException {
         expect(api.getContextPool()).andReturn(pool).anyTimes();
-        expect(pool.findOwned(0L, CompilerContext.class)).andAnswer(() -> Optional.ofNullable(registeredContext)).anyTimes();
+        expect(pool.get(0L, CompilerContext.class)).andAnswer(() -> Optional.ofNullable(registeredContext)
+                .orElseThrow(() -> new ContextNotFoundException("No compiler context"))).anyTimes();
         replay(api, pool);
         compiler.addCompilerListener(new CompilerListener() {
             @Override

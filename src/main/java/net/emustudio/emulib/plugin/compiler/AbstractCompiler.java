@@ -5,6 +5,7 @@ package net.emustudio.emulib.plugin.compiler;
 import net.emustudio.emulib.plugin.AbstractPlugin;
 import net.emustudio.emulib.plugin.PluginDescriptor;
 import net.emustudio.emulib.application.ApplicationApi;
+import net.emustudio.emulib.application.ContextNotFoundException;
 import net.emustudio.emulib.application.ContextPool;
 import net.emustudio.emulib.application.settings.PluginSettings;
 
@@ -58,11 +59,7 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
     @Override
     public final synchronized CompiledProgram compile(Path inputPath, Optional<Path> outputPath) {
         if (build != null) throw new IllegalStateException("A build is already in progress");
-        ContextPool pool = applicationApi.getContextPool();
-        AbstractCompilerContext context = pool == null ? null : pool.findOwned(pluginID, CompilerContext.class)
-                .filter(AbstractCompilerContext.class::isInstance)
-                .map(AbstractCompilerContext.class::cast)
-                .orElse(null);
+        AbstractCompilerContext context = findPublicationContext();
         if (context != null) context.clearProgram();
         Build current = new Build();
         build = current;
@@ -85,6 +82,17 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
         } finally {
             build = null;
             listeners.forEach(CompilerListener::onFinish);
+        }
+    }
+
+    private AbstractCompilerContext findPublicationContext() {
+        ContextPool pool = applicationApi.getContextPool();
+        if (pool == null) return null;
+        try {
+            CompilerContext context = pool.get(pluginID, CompilerContext.class);
+            return context instanceof AbstractCompilerContext ? (AbstractCompilerContext) context : null;
+        } catch (ContextNotFoundException absent) {
+            return null;
         }
     }
 
