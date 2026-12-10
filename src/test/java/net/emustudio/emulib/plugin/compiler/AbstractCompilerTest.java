@@ -5,7 +5,8 @@ package net.emustudio.emulib.plugin.compiler;
 import net.emustudio.emulib.application.ApplicationApi;
 import net.emustudio.emulib.io.FileType;
 import net.emustudio.emulib.application.settings.PluginSettings;
-import net.emustudio.emulib.plugin.compiler.CompiledProgram.ByteCode;
+import net.emustudio.emulib.plugin.compiler.payload.ByteCode;
+import net.emustudio.emulib.plugin.compiler.payload.Artifact;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -54,7 +55,7 @@ public class AbstractCompilerTest {
                 byteCode[0] = (byte) readSource(input).charAt(0);
                 publication.setProgram(new CompiledProgram<>(new ByteCode(4, byteCode), OptionalInt.of(4), List.of(),
                         sourceTexts(), getSourcePositionColumnUnit(),
-                        List.of(new CompiledProgram.Artifact(output, getOutputFileTypes().get(0)))));
+                        List.of(new Artifact(output, getOutputFileTypes().get(0)))));
             }
         }
 
