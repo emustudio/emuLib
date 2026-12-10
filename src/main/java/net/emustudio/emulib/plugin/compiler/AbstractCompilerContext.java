@@ -8,22 +8,20 @@ import org.slf4j.LoggerFactory;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.function.BiConsumer;
 
-/** Thread-safe latest-build storage for compiler contexts. */
-public abstract class AbstractCompilerContext<C> implements CompilerContext<C>, CompilerListener {
+/** Thread-safe publication and load dispatch for compiler contexts. */
+public abstract class AbstractCompilerContext<C> implements CompilerContext<C> {
     private static final Logger LOGGER = LoggerFactory.getLogger(AbstractCompilerContext.class);
     private final Class<C> payloadClass;
     private final Set<CompiledProgramListener<C>> listeners = new CopyOnWriteArraySet<>();
+    private final Set<BiConsumer<CompiledProgram<C>, Boolean>> publicationListeners = new CopyOnWriteArraySet<>();
     // CompiledProgram uses identity equality. Queued loads keep their snapshot alive.
     private final Map<CompiledProgram<C>, CompiledProgramListener<C>> loadTargets =
             Collections.synchronizedMap(new WeakHashMap<>());
-    private volatile CompiledProgram<C> program;
-    private volatile long publicationVersion;
-    private volatile long loadableVersion = -1;
 
     protected AbstractCompilerContext(Class<C> payloadClass) {
         this.payloadClass = Objects.requireNonNull(payloadClass);
@@ -35,8 +33,9 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C>, 
     }
 
     @Override
-    public final Optional<CompiledProgram<C>> getLatestProgram() {
-        return Optional.ofNullable(program);
+    public final Runnable addPublicationListener(BiConsumer<CompiledProgram<C>, Boolean> listener) {
+        publicationListeners.add(Objects.requireNonNull(listener));
+        return () -> publicationListeners.remove(listener);
     }
 
     @Override
@@ -50,14 +49,6 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C>, 
     }
 
     @Override
-    public final boolean canLoadProgram(CompiledProgram<?> requestedProgram) {
-        long version = publicationVersion;
-        // A concurrent publication can change the program between these reads.
-        return requestedProgram != null && version == loadableVersion && program == requestedProgram
-                && version == publicationVersion;
-    }
-
-    @Override
     public final void loadProgram(CompiledProgram<?> program) {
         CompiledProgramListener<C> target = loadTargets.get(program);
         if (target == null) throw new IllegalStateException("The compiler has no load target for this program");
@@ -67,33 +58,16 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C>, 
         target.loadProgram(published);
     }
 
-    protected final synchronized void clearProgram() {
-        publicationVersion++;
-        program = null;
-    }
-
-    @Override
-    public final void onStart() {
-        clearProgram();
-    }
-
-    @Override
-    public final void onMessage(CompilerMessage message) {
-    }
-
     /** Publishes a successful build produced by the compiler that owns this context. */
     public final synchronized void setProgram(CompiledProgram<C> program) {
         Objects.requireNonNull(program);
-        long version = ++publicationVersion;
-        this.program = program;
+        boolean loadable = false;
         for (CompiledProgramListener<C> listener : listeners) {
             try {
                 if (listener.canLoadProgram(program)) {
-                    if (publicationVersion == version) {
-                        loadTargets.put(program, listener);
-                        loadableVersion = version;
-                    }
-                    return;
+                    loadTargets.put(program, listener);
+                    loadable = true;
+                    break;
                 }
             } catch (VirtualMachineError | ThreadDeath fatal) {
                 throw fatal;
@@ -101,6 +75,14 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C>, 
                 LOGGER.warn("Compiled program listener failed", failure);
             }
         }
+        for (BiConsumer<CompiledProgram<C>, Boolean> listener : publicationListeners) {
+            try {
+                listener.accept(program, loadable);
+            } catch (VirtualMachineError | ThreadDeath fatal) {
+                throw fatal;
+            } catch (Throwable failure) {
+                LOGGER.warn("Compiler publication listener failed", failure);
+            }
+        }
     }
-
 }

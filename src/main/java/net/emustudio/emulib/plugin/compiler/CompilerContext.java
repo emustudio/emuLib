@@ -4,10 +4,10 @@ package net.emustudio.emulib.plugin.compiler;
 
 import net.emustudio.emulib.plugin.Context;
 
-import java.util.Optional;
+import java.util.function.BiConsumer;
 
 /**
- * Provides the most recent successful build of one payload type from a connected compiler.
+ * Publishes successful builds of one payload type from a connected compiler.
  *
  * @param <C> payload type
  */
@@ -15,16 +15,18 @@ public interface CompilerContext<C> extends Context {
     /** The payload type this context was registered to provide. */
     Class<C> getPayloadClass();
 
-    /** Empty until a build succeeds and while a new build is running or has failed. */
-    Optional<CompiledProgram<C>> getLatestProgram();
+    /**
+     * Observes future publications. The second argument indicates whether a compatible load listener accepted the build.
+     *
+     * @param listener receives the program and load availability
+     * @return operation that removes the publication listener
+     */
+    Runnable addPublicationListener(BiConsumer<CompiledProgram<C>, Boolean> listener);
 
     /** Registers a listener that can load future successful builds. */
     void addCompiledProgramListener(CompiledProgramListener<C> listener);
 
     void removeCompiledProgramListener(CompiledProgramListener<C> listener);
-
-    /** Whether the latest published program can be loaded. */
-    boolean canLoadProgram(CompiledProgram<?> program);
 
     /**
      * Loads this published snapshot through its compatible subscriber. A caller that has

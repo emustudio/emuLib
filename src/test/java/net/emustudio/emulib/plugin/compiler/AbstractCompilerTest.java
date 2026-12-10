@@ -19,13 +19,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -90,11 +88,9 @@ public class AbstractCompilerTest {
 
     @Before
     public void setUp() {
-        compiler.addCompilerListener(context);
         compiler.addCompilerListener(new CompilerListener() {
             @Override
             public void onStart() {
-                assertTrue(context.getLatestProgram().isEmpty());
                 events.add("start");
             }
 
@@ -113,11 +109,13 @@ public class AbstractCompilerTest {
     @Test
     public void compilerWithoutPublicationUsesItsDefaultOutputPath() {
         Path input = Path.of("dir/program.asm");
+        List<CompiledProgram<ByteCode>> publications = new ArrayList<>();
+        context.addPublicationListener((program, loadable) -> publications.add(program));
 
         compiler.compile(input, Optional.empty());
 
         assertEquals(Path.of("dir/program.hex"), compiler.selectedOutput);
-        assertTrue(context.getLatestProgram().isEmpty());
+        assertTrue(publications.isEmpty());
         assertEquals(List.of("start", "INFO:title, version 1.0", "WARNING:warn", "finish"), events);
     }
 
@@ -158,24 +156,22 @@ public class AbstractCompilerTest {
     }
 
     @Test
-    public void unsuccessfulBuildClearsPreviousProgramBeforeDiagnosticsBegin() throws IOException {
+    public void unsuccessfulBuildDoesNotPublishAndKeepsPreviouslyAcceptedBuildLoadable() throws IOException {
         compiler.publication = context;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
-        List<CompiledProgram<ByteCode>> loadOffers = new ArrayList<>();
+        List<CompiledProgram<ByteCode>> publications = new ArrayList<>();
         List<CompiledProgram<ByteCode>> loaded = new ArrayList<>();
-        context.addCompiledProgramListener(loader(loadOffers::add, loaded::add));
+        context.addPublicationListener((program, loadable) -> publications.add(program));
+        context.addCompiledProgramListener(loader(program -> true, loaded::add));
         compiler.compile(source, Optional.empty());
-        CompiledProgram<ByteCode> program = context.getLatestProgram().orElseThrow();
-        assertTrue(context.canLoadProgram(program));
+        CompiledProgram<ByteCode> program = publications.get(0);
         events.clear();
         compiler.reportsFailure = true;
         Files.writeString(source, "B");
 
         assertThrows(CompileException.class, () -> compiler.compile(source, Optional.empty()));
 
-        assertTrue(context.getLatestProgram().isEmpty());
-        assertFalse(context.canLoadProgram(program));
-        assertEquals(List.of(program), loadOffers);
+        assertEquals(List.of(program), publications);
         assertTrue(loaded.isEmpty());
         assertEquals(List.of("start", "INFO:title, version 1.0", "WARNING:warn", "ERROR:bad source", "finish"), events);
 
@@ -188,67 +184,62 @@ public class AbstractCompilerTest {
     }
 
     @Test
-    public void publishesTheBuildBeforeSelectingALoadListener() throws IOException {
+    public void publishesTheBuildWithTheSelectedLoadTargetAvailable() throws IOException {
         compiler.publication = context;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
-        List<CompiledProgram<ByteCode>> snapshotsSeen = new ArrayList<>();
         List<CompiledProgram<ByteCode>> removedListenerOffers = new ArrayList<>();
+        List<CompiledProgram<ByteCode>> publications = new ArrayList<>();
+        List<CompiledProgram<ByteCode>> loaded = new ArrayList<>();
         CompilerContext.CompiledProgramListener<ByteCode> removed = loader(removedListenerOffers::add, program -> { });
         context.addCompiledProgramListener(removed);
         context.removeCompiledProgramListener(removed);
         context.addCompiledProgramListener(loader(program -> {
-            snapshotsSeen.add(context.getLatestProgram().orElseThrow());
             throw new IOError(new IOException("Subscriber unavailable"));
         }, program -> { }));
-        context.addCompiledProgramListener(loader(program ->
-                snapshotsSeen.add(context.getLatestProgram().orElseThrow()), program -> { }));
+        context.addCompiledProgramListener(loader(program -> true, loaded::add));
+        context.addPublicationListener((program, loadable) -> {
+            publications.add(program);
+            if (loadable) context.loadProgram(program);
+        });
 
         compiler.compile(source, Optional.empty());
 
-        CompiledProgram<ByteCode> compiled = context.getLatestProgram().orElseThrow();
-        assertEquals(List.of(compiled, compiled), snapshotsSeen);
+        assertEquals(1, publications.size());
         assertTrue(removedListenerOffers.isEmpty());
-        assertTrue(context.canLoadProgram(compiled));
+        assertEquals(publications, loaded);
     }
 
     @Test
-    public void aListenerCanClearTheProgramWhileTheLoadTargetIsBeingResolved() throws IOException {
+    public void publishesTheBuildEvenWhenNoListenerAcceptsIt() throws IOException {
         compiler.publication = context;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
-        List<CompiledProgram<ByteCode>> received = new ArrayList<>();
-        context.addCompiledProgramListener(loader(program -> {
-            received.add(program);
-            context.clearProgram();
-            return true;
-        }, program -> { }));
+        List<CompiledProgram<ByteCode>> publications = new ArrayList<>();
+        List<Boolean> loadAvailability = new ArrayList<>();
+        context.addPublicationListener((program, loadable) -> {
+            publications.add(program);
+            loadAvailability.add(loadable);
+        });
 
         compiler.compile(source, Optional.empty());
 
-        assertEquals(1, received.size());
-        CompiledProgram<ByteCode> compiled = received.get(0);
-        assertTrue(context.getLatestProgram().isEmpty());
-        assertFalse(context.canLoadProgram(compiled));
-        assertThrows(IllegalStateException.class, () -> context.loadProgram(compiled));
+        assertEquals(1, publications.size());
+        assertEquals(List.of(false), loadAvailability);
+        assertThrows(IllegalStateException.class, () -> context.loadProgram(publications.get(0)));
     }
 
     @Test
-    public void republishingTheSameProgramSupersedesTheEarlierLoadOffer() throws IOException {
+    public void removingAPublicationListenerStopsItFromReceivingAnotherBuild() throws IOException {
         compiler.publication = context;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
-        AtomicBoolean firstPublication = new AtomicBoolean(true);
-        context.addCompiledProgramListener(loader(program -> {
-            if (firstPublication.getAndSet(false)) {
-                context.setProgram(program);
-                return true;
-            }
-            return false;
-        }, program -> { }));
+        List<CompiledProgram<ByteCode>> publications = new ArrayList<>();
+        Runnable unsubscribe = context.addPublicationListener((program, loadable) -> publications.add(program));
+        compiler.compile(source, Optional.empty());
+        CompiledProgram<ByteCode> first = publications.get(0);
 
+        unsubscribe.run();
         compiler.compile(source, Optional.empty());
 
-        CompiledProgram<ByteCode> published = context.getLatestProgram().orElseThrow();
-        assertFalse(context.canLoadProgram(published));
-        assertThrows(IllegalStateException.class, () -> context.loadProgram(published));
+        assertEquals(List.of(first), publications);
     }
 
     private static CompilerContext.CompiledProgramListener<ByteCode> loader(
