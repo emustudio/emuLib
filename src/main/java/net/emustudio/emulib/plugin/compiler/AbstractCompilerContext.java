@@ -21,9 +21,9 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C>, 
     // CompiledProgram uses identity equality. Queued loads keep their snapshot alive.
     private final Map<CompiledProgram<C>, CompiledProgramListener<C>> loadTargets =
             Collections.synchronizedMap(new WeakHashMap<>());
-    private volatile CompiledProgram<C> latestProgram;
-    private volatile CompiledProgram<C> loadableProgram;
-    private long publicationVersion;
+    private volatile CompiledProgram<C> program;
+    private volatile long publicationVersion;
+    private volatile long loadableVersion = -1;
 
     protected AbstractCompilerContext(Class<C> payloadClass) {
         this.payloadClass = Objects.requireNonNull(payloadClass);
@@ -36,7 +36,7 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C>, 
 
     @Override
     public final Optional<CompiledProgram<C>> getLatestProgram() {
-        return Optional.ofNullable(latestProgram);
+        return Optional.ofNullable(program);
     }
 
     @Override
@@ -50,8 +50,11 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C>, 
     }
 
     @Override
-    public final boolean canLoadProgram(CompiledProgram<?> program) {
-        return program != null && loadableProgram == program;
+    public final boolean canLoadProgram(CompiledProgram<?> requestedProgram) {
+        long version = publicationVersion;
+        // A concurrent publication can change the program between these reads.
+        return requestedProgram != null && version == loadableVersion && program == requestedProgram
+                && version == publicationVersion;
     }
 
     @Override
@@ -66,8 +69,7 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C>, 
 
     protected final synchronized void clearProgram() {
         publicationVersion++;
-        loadableProgram = null;
-        latestProgram = null;
+        program = null;
     }
 
     @Override
@@ -83,14 +85,13 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C>, 
     public final synchronized void setProgram(CompiledProgram<C> program) {
         Objects.requireNonNull(program);
         long version = ++publicationVersion;
-        loadableProgram = null;
-        latestProgram = program;
+        this.program = program;
         for (CompiledProgramListener<C> listener : listeners) {
             try {
                 if (listener.canLoadProgram(program)) {
                     if (publicationVersion == version) {
                         loadTargets.put(program, listener);
-                        loadableProgram = program;
+                        loadableVersion = version;
                     }
                     return;
                 }
