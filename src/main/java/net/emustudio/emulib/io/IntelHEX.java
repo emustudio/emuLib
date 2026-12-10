@@ -2,7 +2,6 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.io;
 
-import net.emustudio.emulib.plugin.memory.MemoryContext;
 import javax.annotation.concurrent.NotThreadSafe;
 
 import java.io.BufferedReader;
@@ -17,7 +16,7 @@ import java.util.NavigableMap;
 import java.util.TreeMap;
 
 /**
- * Program code of 16-bit Intel HEX files (I8HEX): built by compilers, written into a file, parsed or loaded into memory.
+ * Program code of 16-bit Intel HEX files (I8HEX), built by compilers or read from a file.
  * <p>
  * File format is described here: <a href="https://en.wikipedia.org/wiki/Intel_HEX">Intel HEX</a>
  */
@@ -60,15 +59,6 @@ public class IntelHEX {
      */
     public int findProgramLocation() {
         return program.isEmpty() ? 0 : program.firstKey();
-    }
-
-    /**
-     * Writes the program into memory.
-     *
-     * @param memory target memory
-     */
-    public void loadIntoMemory(MemoryContext<Byte> memory) {
-        program.forEach(memory::write);
     }
 
     /**

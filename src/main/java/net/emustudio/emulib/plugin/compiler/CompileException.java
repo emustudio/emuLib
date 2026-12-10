@@ -2,16 +2,18 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.compiler;
 
-import java.util.Objects;
-
 /**
- * Compilation error at a source position. {@link AbstractCompiler} reports it as an error message.
+ * A failed build, optionally associated with a source position.
  */
 public class CompileException extends RuntimeException {
     public final SourceCodePosition position;
 
+    public CompileException(String message) {
+        this(null, message);
+    }
+
     /**
-     * @param position source position
+     * @param position source position, or null
      * @param message  error message
      */
     public CompileException(SourceCodePosition position, String message) {
@@ -19,12 +21,12 @@ public class CompileException extends RuntimeException {
     }
 
     /**
-     * @param position source position
+     * @param position source position, or null
      * @param message  error message
      * @param cause    the cause
      */
     public CompileException(SourceCodePosition position, String message, Throwable cause) {
         super(message, cause);
-        this.position = Objects.requireNonNull(position);
+        this.position = position;
     }
 }

@@ -4,6 +4,7 @@ package net.emustudio.emulib.application;
 
 import net.emustudio.emulib.plugin.Context;
 import net.emustudio.emulib.plugin.Plugin;
+import net.emustudio.emulib.plugin.compiler.CompilerContext;
 import net.emustudio.emulib.plugin.device.DeviceContext;
 import net.emustudio.emulib.plugin.memory.MemoryContext;
 
@@ -46,6 +47,7 @@ public interface ContextPool {
 
     /**
      * Get registered context of a plugin connected to the requesting plugin.
+     * For index -1, use the requesting plugin's own registration if no connected provider is accessible.
      *
      * @param <T>              context type
      * @param pluginID         requesting plugin ID
@@ -57,7 +59,8 @@ public interface ContextPool {
     <T extends Context> T get(long pluginID, Class<T> contextInterface, int index) throws ContextNotFoundException;
 
     /**
-     * Get first accessible registered context. Same as {@code get(pluginID, contextInterface, -1)}.
+     * Get the first accessible registered context, including the requesting plugin's own context as a fallback.
+     * Same as {@code get(pluginID, contextInterface, -1)}.
      *
      * @param <T>              context type
      * @param pluginID         requesting plugin ID
@@ -86,6 +89,25 @@ public interface ContextPool {
                     "Unexpected memory cell type. Expected " + cellType + " but was: " + memory.getCellTypeClass());
         }
         return (MemoryContext<C>) memory;
+    }
+
+    /**
+     * Gets an accessible compiler context for the given payload type.
+     *
+     * @param <C> payload type
+     * @param pluginID requesting plugin ID
+     * @param payloadClass expected payload class
+     * @return compiler context for the requested payload type
+     * @throws ContextNotFoundException if no accessible compiler context provides this payload type
+     */
+    @SuppressWarnings("unchecked")
+    default <C> CompilerContext<C> getCompiler(long pluginID, Class<C> payloadClass) throws ContextNotFoundException {
+        CompilerContext<?> compiler = get(pluginID, CompilerContext.class);
+        if (compiler.getPayloadClass() != payloadClass) {
+            throw new ContextNotFoundException(
+                    "Unexpected payload type. Expected " + payloadClass + " but was: " + compiler.getPayloadClass());
+        }
+        return (CompilerContext<C>) compiler;
     }
 
     /**

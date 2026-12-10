@@ -2,7 +2,6 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.io;
 
-import net.emustudio.emulib.plugin.memory.MemoryContext;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -17,7 +16,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-import static org.easymock.EasyMock.*;
 import static org.junit.Assert.*;
 
 public class IntelHEXTest {
@@ -124,22 +122,6 @@ public class IntelHEXTest {
             IOException error = assertThrows(IOException.class, () -> IntelHEX.parse(file));
             assertTrue(error.getMessage(), error.getMessage().contains("line 3"));
         }
-    }
-
-    @SuppressWarnings("unchecked")
-    @Test
-    public void loadIntoMemoryWritesEveryByte() {
-        MemoryContext<Byte> memory = createStrictMock(MemoryContext.class);
-        memory.write(4, (byte) 1);
-        memory.write(5, (byte) 2);
-        memory.write(9, (byte) 3);
-        replay(memory);
-        hex.setNextAddress(4);
-        hex.add((byte) 1, (byte) 2);
-        hex.setNextAddress(9);
-        hex.add((byte) 3);
-        hex.loadIntoMemory(memory);
-        verify(memory);
     }
 
     private List<String> generate() throws IOException {

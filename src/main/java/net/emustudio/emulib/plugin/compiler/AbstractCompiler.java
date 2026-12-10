@@ -5,21 +5,25 @@ package net.emustudio.emulib.plugin.compiler;
 import net.emustudio.emulib.plugin.AbstractPlugin;
 import net.emustudio.emulib.plugin.PluginDescriptor;
 import net.emustudio.emulib.application.ApplicationApi;
-import net.emustudio.emulib.io.FileType;
 import net.emustudio.emulib.application.settings.PluginSettings;
+import net.emustudio.emulib.plugin.compiler.CompilerContext.CompiledProgramListener;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 
 /**
  * Compiler base. Implements listeners and the compilation workflow:
  * <ol>
  *     <li>listeners are notified about the start; the descriptor's title and version are reported</li>
- *     <li>output path is resolved (replacing source file extension by {@link #getOutputExtension()})</li>
+ *     <li>the output path is resolved using the preferred output file type</li>
  *     <li>{@link #compile(Path, Path)} is called; {@link CompileException} or any other exception is reported
  *     as an error</li>
  *     <li>listeners are notified about the finish</li>
@@ -27,6 +31,10 @@ import java.util.concurrent.CopyOnWriteArraySet;
  */
 public abstract class AbstractCompiler extends AbstractPlugin implements Compiler {
     private final Set<CompilerListener> listeners = new CopyOnWriteArraySet<>();
+    // Queued loads keep their snapshots alive. CompiledProgram uses identity equality.
+    private final Map<CompiledProgram<?>, CompiledProgramListener<?>> loadTargets =
+            Collections.synchronizedMap(new WeakHashMap<>());
+    private Build build;
 
     /**
      * Creates new instance.
@@ -50,26 +58,46 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
      */
     protected abstract void compile(Path input, Path output) throws Exception;
 
-    /**
-     * Output file extension (without dot), used when output path is not given.
-     *
-     * @return output file extension, e.g. "hex"
-     */
-    protected abstract String getOutputExtension();
+    /** Publishes a successful build through a context owned by this compiler. */
+    protected final <C> void publishProgram(AbstractCompilerContext<C> context, CompiledProgram<C> program) {
+        context.publish(program, target -> loadTargets.put(program, target));
+    }
 
     @Override
-    public final void compile(Path inputPath, Optional<Path> outputPath) {
-        listeners.forEach(CompilerListener::onStart);
+    public final void loadProgram(CompiledProgram<?> program) {
+        CompiledProgramListener<?> target = loadTargets.get(program);
+        if (target == null) throw new IllegalStateException("The compiler has no load target for this program");
+        loadAcceptedProgram(target, program);
+    }
+
+    private static <C> void loadAcceptedProgram(CompiledProgramListener<C> target, CompiledProgram<?> program) {
+        // The target was selected with this exact typed program during publication.
+        @SuppressWarnings("unchecked")
+        CompiledProgram<C> published = (CompiledProgram<C>) program;
+        target.loadProgram(published);
+    }
+
+    @Override
+    public final synchronized void compile(Path inputPath, Optional<Path> outputPath) {
+        if (build != null) throw new IllegalStateException("A build is already in progress");
+        Build current = new Build();
+        build = current;
         try {
+            listeners.forEach(CompilerListener::onStart);
             PluginDescriptor descriptor = getPluginDescriptor();
             info(descriptor.title() + ", version " + descriptor.version());
-            compile(inputPath, outputPath.orElseGet(
-                    () -> FileType.replaceExtension(inputPath, getSourceFileTypes(), getOutputExtension())));
-        } catch (CompileException e) {
-            error(e.position, e.getMessage());
-        } catch (Exception e) {
-            error("Compilation error: " + e);
+            Path output = outputPath.orElseGet(() -> outputPath(inputPath, getOutputFileTypes().get(0)));
+            compile(inputPath, output);
+            if (current.failed) throw new CompileException("Compilation failed");
+        } catch (CompileException failure) {
+            if (!current.failed) error(failure.position, failure.getMessage());
+            throw failure;
+        } catch (Exception cause) {
+            CompileException failure = new CompileException(null, "Compilation error: " + cause, cause);
+            if (!current.failed) error(failure.getMessage());
+            throw failure;
         } finally {
+            build = null;
             listeners.forEach(CompilerListener::onFinish);
         }
     }
@@ -84,11 +112,20 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
         listeners.remove(listener);
     }
 
-    /** Reads UTF-8 source and reports the exact text to the compilation listeners. */
+    /** Reads UTF-8 source and captures the exact content supplied to the compiler. */
     protected final String readSource(Path path) throws IOException {
-        String text = Files.readString(path);
-        listeners.forEach(listener -> listener.onSourceRead(path, text));
+        Path normalized = path.toAbsolutePath().normalize();
+        String text = build.sourceTexts.get(normalized);
+        if (text == null) {
+            text = Files.readString(path);
+            build.sourceTexts.put(normalized, text);
+        }
         return text;
+    }
+
+    /** Returns the exact source text read during this build. */
+    protected final Map<Path, String> sourceTexts() {
+        return Map.copyOf(build.sourceTexts);
     }
 
     protected void error(String message) {
@@ -112,57 +149,13 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
     }
 
     private void report(CompilerMessage message) {
+        if (build != null && message.getType() == CompilerMessage.Type.ERROR) build.failed = true;
         listeners.forEach(listener -> listener.onMessage(message));
     }
 
-    /**
-     * Compiler plugin constructor.
-     */
-    @FunctionalInterface
-    public interface Factory {
-        Compiler create(long pluginID, ApplicationApi applicationApi, PluginSettings settings);
+    private static final class Build {
+        private final Map<Path, String> sourceTexts = new HashMap<>();
+        private boolean failed;
     }
 
-    /**
-     * Command-line runner for compilers. Usage: {@code [-o outputFile] inputFile}, {@code --version}, {@code --help}.
-     * Messages are printed to standard error output.
-     *
-     * @param jarName jar file name used in help
-     * @param args    command-line arguments
-     * @param factory compiler constructor, e.g. {@code MyCompiler::new}
-     * @return exit code: 0 if successful, 1 if there were errors
-     */
-    public static int runCommandLine(String jarName, String[] args, Factory factory) {
-        Compiler compiler = factory.create(0L, ApplicationApi.UNAVAILABLE, PluginSettings.UNAVAILABLE);
-        String outputFile = null;
-        int i = 0;
-        for (; i < args.length; i++) {
-            String arg = args[i].toLowerCase();
-            if ((arg.equals("--output") || arg.equals("-o")) && i + 1 < args.length) {
-                outputFile = args[++i];
-            } else if (arg.equals("--help") || arg.equals("-h")) {
-                System.out.println("Syntax: java -jar " + jarName + ".jar [-o outputFile] inputFile\nOptions:\n" +
-                        "\t--output, -o\tfile: name of the output file\n" +
-                        "\t--version, -v\t: print version\n" +
-                        "\t--help, -h\t: this help");
-                return 0;
-            } else if (arg.equals("--version") || arg.equals("-v")) {
-                System.out.println(compiler.getPluginDescriptor().version());
-                return 0;
-            } else {
-                break;
-            }
-        }
-        if (i >= args.length) {
-            System.err.println("Error: expected input file name");
-            return 1;
-        }
-        boolean[] failed = new boolean[1];
-        compiler.addCompilerListener(message -> {
-            failed[0] |= message.getType() == CompilerMessage.Type.ERROR;
-            System.err.println(message.getFormattedMessage());
-        });
-        compiler.compile(Path.of(args[i]), Optional.ofNullable(outputFile).map(Path::of));
-        return failed[0] ? 1 : 0;
-    }
 }
