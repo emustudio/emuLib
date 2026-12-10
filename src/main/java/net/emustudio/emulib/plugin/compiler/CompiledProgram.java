@@ -15,12 +15,13 @@ import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.TreeMap;
 
-/** Immutable data from a successful build, independent of the files it produced. */
+/**
+ * Immutable data from a successful build, independent of the files it produced.
+ *
+ * @param <Payload> immutable program representation supplied by the compiler
+ */
 @Immutable
-public final class CompiledProgram {
-    /** An immutable program representation supported by the target memory plugin. */
-    public interface Payload { }
-
+public final class CompiledProgram<Payload> {
     private final Payload payload;
     private final OptionalInt entryPoint;
     private final List<MemoryAnnotations.Entry> sourceMappings;
@@ -85,7 +86,7 @@ public final class CompiledProgram {
 
     /** Addressed data for byte-wide memory. */
     @Immutable
-    public static final class ByteCode implements Payload {
+    public static final class ByteCode {
         private final List<ByteBlock> blocks;
         private final boolean replacesMemory;
 

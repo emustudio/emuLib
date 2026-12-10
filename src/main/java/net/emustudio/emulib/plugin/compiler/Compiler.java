@@ -43,7 +43,7 @@ public interface Compiler extends Plugin {
      * @return the immutable compiled program
      * @throws CompileException if compilation fails
      */
-    CompiledProgram compile(Path inputPath, Optional<Path> outputPath);
+    CompiledProgram<?> compile(Path inputPath, Optional<Path> outputPath);
 
     /** Resolves an output path using the preferred extension of the selected type. */
     default Path outputPath(Path inputPath, FileType type) {

@@ -4,6 +4,7 @@ package net.emustudio.emulib.application;
 
 import net.emustudio.emulib.plugin.Context;
 import net.emustudio.emulib.plugin.Plugin;
+import net.emustudio.emulib.plugin.compiler.CompilerContext;
 import net.emustudio.emulib.plugin.device.DeviceContext;
 import net.emustudio.emulib.plugin.memory.MemoryContext;
 
@@ -88,6 +89,25 @@ public interface ContextPool {
                     "Unexpected memory cell type. Expected " + cellType + " but was: " + memory.getCellTypeClass());
         }
         return (MemoryContext<C>) memory;
+    }
+
+    /**
+     * Gets an accessible compiler context for the given payload type.
+     *
+     * @param <C> payload type
+     * @param pluginID requesting plugin ID
+     * @param payloadClass expected payload class
+     * @return compiler context for the requested payload type
+     * @throws ContextNotFoundException if no accessible compiler context provides this payload type
+     */
+    @SuppressWarnings("unchecked")
+    default <C> CompilerContext<C> getCompiler(long pluginID, Class<C> payloadClass) throws ContextNotFoundException {
+        CompilerContext<?> compiler = get(pluginID, CompilerContext.class);
+        if (compiler.getPayloadClass() != payloadClass) {
+            throw new ContextNotFoundException(
+                    "Unexpected payload type. Expected " + payloadClass + " but was: " + compiler.getPayloadClass());
+        }
+        return (CompilerContext<C>) compiler;
     }
 
     /**

@@ -5,6 +5,8 @@ package net.emustudio.emulib.plugin.compiler;
 import net.emustudio.emulib.plugin.AbstractPlugin;
 import net.emustudio.emulib.plugin.PluginDescriptor;
 import net.emustudio.emulib.application.ApplicationApi;
+import net.emustudio.emulib.application.ContextNotFoundException;
+import net.emustudio.emulib.application.ContextPool;
 import net.emustudio.emulib.application.settings.PluginSettings;
 
 import java.io.IOException;
@@ -26,8 +28,11 @@ import java.util.concurrent.CopyOnWriteArraySet;
  *     as an error</li>
  *     <li>listeners are notified about the finish</li>
  * </ol>
+ *
+ * @param <C> payload produced by this compiler
  */
-public abstract class AbstractCompiler extends AbstractPlugin implements Compiler {
+public abstract class AbstractCompiler<C> extends AbstractPlugin implements Compiler {
+    private final Class<C> payloadClass;
     private final Set<CompilerListener> listeners = new CopyOnWriteArraySet<>();
     private Build build;
 
@@ -37,9 +42,12 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
      * @param pluginID       plugin ID
      * @param applicationApi emuStudio API
      * @param settings       plugin custom settings
+     * @param payloadClass   declared build payload class
      */
-    public AbstractCompiler(long pluginID, ApplicationApi applicationApi, PluginSettings settings) {
+    public AbstractCompiler(long pluginID, ApplicationApi applicationApi, PluginSettings settings,
+                            Class<C> payloadClass) {
         super(pluginID, applicationApi, settings);
+        this.payloadClass = Objects.requireNonNull(payloadClass);
     }
 
     /**
@@ -52,12 +60,23 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
      * @return the compiled program to publish after a successful build
      * @throws Exception on compilation error
      */
-    protected abstract CompiledProgram compile(Path input, Path output) throws Exception;
+    protected abstract CompiledProgram<C> compile(Path input, Path output) throws Exception;
 
     @Override
-    public final synchronized CompiledProgram compile(Path inputPath, Optional<Path> outputPath) {
+    public final synchronized CompiledProgram<C> compile(Path inputPath, Optional<Path> outputPath) {
         if (build != null) throw new IllegalStateException("A build is already in progress");
-        AbstractCompilerContext context = AbstractCompilerContext.find(applicationApi.getContextPool(), pluginID);
+        AbstractCompilerContext<C> context = null;
+        ContextPool pool = applicationApi.getContextPool();
+        if (pool != null) {
+            try {
+                CompilerContext<C> registered = pool.getCompiler(pluginID, payloadClass);
+                if (registered instanceof AbstractCompilerContext<?>) {
+                    context = (AbstractCompilerContext<C>) registered;
+                }
+            } catch (ContextNotFoundException absent) {
+                // Standalone builds and compilers without a context still return the program.
+            }
+        }
         if (context != null) context.clearProgram();
         Build current = new Build();
         build = current;
@@ -66,7 +85,7 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
             PluginDescriptor descriptor = getPluginDescriptor();
             info(descriptor.title() + ", version " + descriptor.version());
             Path output = outputPath.orElseGet(() -> outputPath(inputPath, getOutputFileTypes().get(0)));
-            CompiledProgram program = Objects.requireNonNull(compile(inputPath, output), "Compiler returned no program");
+            CompiledProgram<C> program = Objects.requireNonNull(compile(inputPath, output), "Compiler returned no program");
             if (current.failed) throw new CompileException("Compilation failed");
             if (context != null) context.setProgram(program);
             return program;

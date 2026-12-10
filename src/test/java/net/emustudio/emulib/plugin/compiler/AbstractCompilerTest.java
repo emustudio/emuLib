@@ -7,6 +7,7 @@ import net.emustudio.emulib.application.ContextNotFoundException;
 import net.emustudio.emulib.application.ContextPool;
 import net.emustudio.emulib.io.FileType;
 import net.emustudio.emulib.application.settings.PluginSettings;
+import net.emustudio.emulib.plugin.compiler.CompiledProgram.ByteCode;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -35,23 +36,23 @@ import static org.junit.Assert.assertTrue;
 
 public class AbstractCompilerTest {
 
-    static class TestCompiler extends AbstractCompiler {
+    static class TestCompiler extends AbstractCompiler<ByteCode> {
         Exception toThrow;
         boolean reportsFailure;
         boolean readInput;
         byte[] byteCode = {0};
 
         TestCompiler(long pluginID, ApplicationApi applicationApi, PluginSettings settings) {
-            super(pluginID, applicationApi, settings);
+            super(pluginID, applicationApi, settings, ByteCode.class);
         }
 
         @Override
-        protected CompiledProgram compile(Path input, Path output) throws Exception {
+        protected CompiledProgram<ByteCode> compile(Path input, Path output) throws Exception {
             warning("warn");
             if (readInput) byteCode[0] = (byte) readSource(input).charAt(0);
             if (reportsFailure) error("bad source");
             if (toThrow != null) throw toThrow;
-            return new CompiledProgram(new CompiledProgram.ByteCode(4, byteCode), OptionalInt.of(4), List.of(),
+            return new CompiledProgram<>(new CompiledProgram.ByteCode(4, byteCode), OptionalInt.of(4), List.of(),
                     sourceTexts(), getSourcePositionColumnUnit(),
                     List.of(new CompiledProgram.Artifact(output, getOutputFileTypes().get(0))));
         }
@@ -78,8 +79,8 @@ public class AbstractCompilerTest {
     private final ContextPool pool = createMock(ContextPool.class);
     private final ApplicationApi api = createMock(ApplicationApi.class);
     private final TestCompiler compiler = new TestCompiler(0, api, PluginSettings.UNAVAILABLE);
-    private CompilerContext registeredContext;
-    private final AbstractCompilerContext context = new AbstractCompilerContext() {
+    private CompilerContext<ByteCode> registeredContext;
+    private final AbstractCompilerContext<ByteCode> context = new AbstractCompilerContext<>(ByteCode.class) {
         @Override
         public String getName() {
             return "Test compiler output";
@@ -90,7 +91,7 @@ public class AbstractCompilerTest {
     @Before
     public void setUp() throws ContextNotFoundException {
         expect(api.getContextPool()).andReturn(pool).anyTimes();
-        expect(pool.get(0L, CompilerContext.class)).andAnswer(() -> Optional.ofNullable(registeredContext)
+        expect(pool.getCompiler(0L, ByteCode.class)).andAnswer(() -> Optional.ofNullable(registeredContext)
                 .orElseThrow(() -> new ContextNotFoundException("No compiler context"))).anyTimes();
         replay(api, pool);
         compiler.addCompilerListener(new CompilerListener() {
@@ -116,7 +117,7 @@ public class AbstractCompilerTest {
     public void compilerWithoutAContextReturnsTheProgramWithItsDefaultOutputPath() {
         Path input = Path.of("dir/program.asm");
 
-        CompiledProgram program = compiler.compile(input, Optional.empty());
+        CompiledProgram<ByteCode> program = compiler.compile(input, Optional.empty());
 
         assertEquals(Path.of("dir/program.hex"), program.getArtifacts().get(0).getPath());
         assertEquals(OptionalInt.of(4), program.getEntryPoint());
@@ -127,7 +128,7 @@ public class AbstractCompilerTest {
     public void explicitOutputPathIsReturnedWithTheProgram() {
         Path output = Path.of("out.bin");
 
-        CompiledProgram program = compiler.compile(Path.of("program.asm"), Optional.of(output));
+        CompiledProgram<ByteCode> program = compiler.compile(Path.of("program.asm"), Optional.of(output));
 
         assertEquals(output, program.getArtifacts().get(0).getPath());
     }
@@ -164,10 +165,10 @@ public class AbstractCompilerTest {
         registeredContext = context;
         compiler.readInput = true;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
-        List<CompiledProgram> loadOffers = new ArrayList<>();
-        List<CompiledProgram> loaded = new ArrayList<>();
+        List<CompiledProgram<ByteCode>> loadOffers = new ArrayList<>();
+        List<CompiledProgram<ByteCode>> loaded = new ArrayList<>();
         context.addCompiledProgramListener(loader(loadOffers::add, loaded::add));
-        CompiledProgram program = compiler.compile(source, Optional.empty());
+        CompiledProgram<ByteCode> program = compiler.compile(source, Optional.empty());
         assertSame(program, context.getLatestProgram().orElseThrow());
         assertTrue(context.canLoadProgram(program));
         events.clear();
@@ -185,7 +186,7 @@ public class AbstractCompilerTest {
         context.loadProgram(program);
 
         assertEquals(List.of(program), loaded);
-        CompiledProgram.ByteCode code = (CompiledProgram.ByteCode) program.getPayload();
+        ByteCode code = program.getPayload();
         assertArrayEquals(new byte[] {'A'}, code.getBlocks().get(0).getData());
         assertEquals("A", program.getSourceTexts().get(source));
     }
@@ -195,9 +196,9 @@ public class AbstractCompilerTest {
         registeredContext = context;
         compiler.readInput = true;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
-        List<CompiledProgram> snapshotsSeen = new ArrayList<>();
-        List<CompiledProgram> removedListenerOffers = new ArrayList<>();
-        CompilerContext.CompiledProgramListener removed = loader(removedListenerOffers::add, program -> { });
+        List<CompiledProgram<ByteCode>> snapshotsSeen = new ArrayList<>();
+        List<CompiledProgram<ByteCode>> removedListenerOffers = new ArrayList<>();
+        CompilerContext.CompiledProgramListener<ByteCode> removed = loader(removedListenerOffers::add, program -> { });
         context.addCompiledProgramListener(removed);
         context.removeCompiledProgramListener(removed);
         context.addCompiledProgramListener(loader(program -> {
@@ -207,7 +208,7 @@ public class AbstractCompilerTest {
         context.addCompiledProgramListener(loader(program ->
                 snapshotsSeen.add(context.getLatestProgram().orElseThrow()), program -> { }));
 
-        CompiledProgram compiled = compiler.compile(source, Optional.empty());
+        CompiledProgram<ByteCode> compiled = compiler.compile(source, Optional.empty());
 
         assertSame(compiled, context.getLatestProgram().orElseThrow());
         assertEquals(List.of(compiled, compiled), snapshotsSeen);
@@ -220,14 +221,14 @@ public class AbstractCompilerTest {
         registeredContext = context;
         compiler.readInput = true;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
-        List<CompiledProgram> received = new ArrayList<>();
+        List<CompiledProgram<ByteCode>> received = new ArrayList<>();
         context.addCompiledProgramListener(loader(program -> {
             received.add(program);
             context.clearProgram();
             return true;
         }, program -> { }));
 
-        CompiledProgram compiled = compiler.compile(source, Optional.empty());
+        CompiledProgram<ByteCode> compiled = compiler.compile(source, Optional.empty());
 
         assertEquals(List.of(compiled), received);
         assertTrue(context.getLatestProgram().isEmpty());
@@ -235,16 +236,16 @@ public class AbstractCompilerTest {
         assertThrows(IllegalStateException.class, () -> context.loadProgram(compiled));
     }
 
-    private static CompilerContext.CompiledProgramListener loader(Predicate<CompiledProgram> canLoad,
-                                                                 Consumer<CompiledProgram> onLoad) {
-        return new CompilerContext.CompiledProgramListener() {
+    private static CompilerContext.CompiledProgramListener<ByteCode> loader(
+            Predicate<CompiledProgram<ByteCode>> canLoad, Consumer<CompiledProgram<ByteCode>> onLoad) {
+        return new CompilerContext.CompiledProgramListener<>() {
             @Override
-            public boolean canLoadProgram(CompiledProgram program) {
+            public boolean canLoadProgram(CompiledProgram<ByteCode> program) {
                 return canLoad.test(program);
             }
 
             @Override
-            public void loadProgram(CompiledProgram program) {
+            public void loadProgram(CompiledProgram<ByteCode> program) {
                 onLoad.accept(program);
             }
         };
