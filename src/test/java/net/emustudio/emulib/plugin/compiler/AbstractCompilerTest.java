@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -228,6 +229,26 @@ public class AbstractCompilerTest {
         assertTrue(context.getLatestProgram().isEmpty());
         assertFalse(context.canLoadProgram(compiled));
         assertThrows(IllegalStateException.class, () -> context.loadProgram(compiled));
+    }
+
+    @Test
+    public void republishingTheSameProgramSupersedesTheEarlierLoadOffer() throws IOException {
+        compiler.publication = context;
+        Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
+        AtomicBoolean firstPublication = new AtomicBoolean(true);
+        context.addCompiledProgramListener(loader(program -> {
+            if (firstPublication.getAndSet(false)) {
+                context.setProgram(program);
+                return true;
+            }
+            return false;
+        }, program -> { }));
+
+        compiler.compile(source, Optional.empty());
+
+        CompiledProgram<ByteCode> published = context.getLatestProgram().orElseThrow();
+        assertFalse(context.canLoadProgram(published));
+        assertThrows(IllegalStateException.class, () -> context.loadProgram(published));
     }
 
     private static CompilerContext.CompiledProgramListener<ByteCode> loader(

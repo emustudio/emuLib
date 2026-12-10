@@ -21,7 +21,9 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C>, 
     // CompiledProgram uses identity equality. Queued loads keep their snapshot alive.
     private final Map<CompiledProgram<C>, CompiledProgramListener<C>> loadTargets =
             Collections.synchronizedMap(new WeakHashMap<>());
-    private volatile Publication publication;
+    private volatile CompiledProgram<C> latestProgram;
+    private volatile CompiledProgram<C> loadableProgram;
+    private long publicationVersion;
 
     protected AbstractCompilerContext(Class<C> payloadClass) {
         this.payloadClass = Objects.requireNonNull(payloadClass);
@@ -34,8 +36,7 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C>, 
 
     @Override
     public final Optional<CompiledProgram<C>> getLatestProgram() {
-        Publication current = publication;
-        return current == null ? Optional.empty() : Optional.of(current.program);
+        return Optional.ofNullable(latestProgram);
     }
 
     @Override
@@ -50,8 +51,7 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C>, 
 
     @Override
     public final boolean canLoadProgram(CompiledProgram<?> program) {
-        Publication current = publication;
-        return current != null && current.program == program && current.loadable;
+        return program != null && loadableProgram == program;
     }
 
     @Override
@@ -65,7 +65,9 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C>, 
     }
 
     protected final synchronized void clearProgram() {
-        publication = null;
+        publicationVersion++;
+        loadableProgram = null;
+        latestProgram = null;
     }
 
     @Override
@@ -79,14 +81,16 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C>, 
 
     /** Publishes a successful build produced by the compiler that owns this context. */
     public final synchronized void setProgram(CompiledProgram<C> program) {
-        Publication current = new Publication(Objects.requireNonNull(program));
-        publication = current;
+        Objects.requireNonNull(program);
+        long version = ++publicationVersion;
+        loadableProgram = null;
+        latestProgram = program;
         for (CompiledProgramListener<C> listener : listeners) {
             try {
                 if (listener.canLoadProgram(program)) {
-                    if (publication == current) {
+                    if (publicationVersion == version) {
                         loadTargets.put(program, listener);
-                        current.loadable = true;
+                        loadableProgram = program;
                     }
                     return;
                 }
@@ -98,12 +102,4 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C>, 
         }
     }
 
-    private final class Publication {
-        private final CompiledProgram<C> program;
-        private volatile boolean loadable;
-
-        private Publication(CompiledProgram<C> program) {
-            this.program = program;
-        }
-    }
 }
