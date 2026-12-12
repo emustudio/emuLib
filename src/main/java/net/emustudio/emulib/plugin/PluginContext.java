@@ -23,6 +23,9 @@ public final class PluginContext {
     private final boolean optional;
 
     PluginContext(UnmodifiableConfig config, boolean registration) {
+        if (config.contains("index")) {
+            throw new IllegalArgumentException("Context descriptor field 'index' is obsolete. Use 'port'.");
+        }
         interfaceName = javaName(PluginDescriptor.requiredString(config, "interface"));
         port = config.contains("port")
                 ? Optional.of(ContextPool.requirePortId(PluginDescriptor.requiredString(config, "port")))

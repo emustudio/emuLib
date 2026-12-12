@@ -69,6 +69,26 @@ public class PluginDescriptorTest {
     }
 
     @Test
+    public void rejectsObsoleteIndexOnProvidedContextEvenWhenPortIsPresent() {
+        String context = "[[provides]]\ninterface = \"example.Tape\"\nindex = 0\nport = \"read-head\"\n";
+
+        IOException failure = assertThrows(IOException.class, () -> parseContexts(context));
+
+        assertTrue(failure.getMessage().contains("index"));
+        assertTrue(failure.getMessage().contains("port"));
+    }
+
+    @Test
+    public void rejectsObsoleteIndexOnRequiredContext() {
+        String context = "[[requires]]\ninterface = \"example.Tape\"\nindex = 0\n";
+
+        IOException failure = assertThrows(IOException.class, () -> parseContexts(context));
+
+        assertTrue(failure.getMessage().contains("index"));
+        assertTrue(failure.getMessage().contains("port"));
+    }
+
+    @Test
     public void rejectsDuplicateRegistrationOnDefaultPort() {
         String contexts = "[[provides]]\ninterface = \"example.Tape\"\n"
                 + "[[provides]]\ninterface = \"example.Tape\"\nport = \"default\"\n";
