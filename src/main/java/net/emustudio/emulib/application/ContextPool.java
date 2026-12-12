@@ -66,7 +66,7 @@ public interface ContextPool {
     boolean unregister(long pluginID, Class<? extends Context> contextInterface);
 
     /**
-     * Resolves a context through the requesting plugin's explicitly selected local port.
+     * Resolves another plugin's context through the requesting plugin's explicitly selected local port.
      *
      * @throws IllegalArgumentException if the port ID or context interface is invalid
      * @throws ContextNotFoundException if no connected registration matches
@@ -76,8 +76,7 @@ public interface ContextPool {
             throws ContextNotFoundException;
 
     /**
-     * Gets the first accessible default-port context through an ordinary connection, with the requesting
-     * plugin's own default-port context as a fallback.
+     * Gets the first accessible default-port context from another plugin through an ordinary connection.
      *
      * @param <T>              context type
      * @param pluginID         requesting plugin ID

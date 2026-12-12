@@ -351,11 +351,10 @@ implements `ContextPool`, which operates on plugin-owned context types.
 
 A registration is unique to its plugin instance, exact context interface, and
 port. Registration without a port ID uses `default`. Ordinary lookup finds the
-first accessible context through a default-to-default connection and falls back
-to the requesting plugin's own default-port context. To select a specific
-connection, use a named local port, for example
+first accessible context from another plugin through a default-to-default
+connection. To select a specific connection, use a named local port, for example
 `get(pluginId, TapeContext.class, "input")`. The connection must lead to exactly
-one registration with the requested interface and remote port.
+one registration on another plugin with the requested interface and remote port.
 
 Declare the local port with `port` in the descriptor's `requires` entry and
 the provider port in its `provides` entry. Omit `port` for an ordinary lookup
