@@ -54,7 +54,7 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
 
     /** Publishes a successful build through a context owned by this compiler. */
     protected final <C> void publishProgram(AbstractCompilerContext<C> context, CompiledProgram<C> program) {
-        context.publish(program);
+        context.setCompiledProgram(program);
     }
 
     @Override

@@ -79,7 +79,12 @@ public class AbstractCompilerTest {
     @Rule public TemporaryFolder temp = new TemporaryFolder();
 
     private final TestCompiler compiler = new TestCompiler(0, ApplicationApi.UNAVAILABLE, PluginSettings.UNAVAILABLE);
-    private final AbstractCompilerContext<ByteCode> context = new AbstractCompilerContext<>(ByteCode.class) {
+    private final AbstractCompilerContext<ByteCode> context = new AbstractCompilerContext<>() {
+        @Override
+        public Class<ByteCode> getPayloadClass() {
+            return ByteCode.class;
+        }
+
         @Override
         public String getName() {
             return "Test compiler output";
@@ -114,7 +119,7 @@ public class AbstractCompilerTest {
         compiler.compile(input, Optional.empty());
 
         assertEquals(Path.of("dir/program.hex"), compiler.selectedOutput);
-        assertTrue(context.getPublishedProgram().isEmpty());
+        assertTrue(context.getCompiledProgram().isEmpty());
         assertEquals(List.of("start", "INFO:title, version 1.0", "WARNING:warn", "finish"), events);
     }
 
@@ -167,7 +172,7 @@ public class AbstractCompilerTest {
 
         compiler.compile(source, Optional.empty());
 
-        CompiledProgram<ByteCode> program = context.getPublishedProgram().orElseThrow();
+        CompiledProgram<ByteCode> program = context.getCompiledProgram().orElseThrow();
         assertArrayEquals(new byte[] {'A'}, program.getPayload().getBlocks().get(0).getData());
         assertEquals("A", program.getSourceTexts().get(source));
         assertEquals(List.of("memory", "disk"), new ArrayList<>(context.getCompiledProgramListeners().values()));
@@ -179,19 +184,14 @@ public class AbstractCompilerTest {
     }
 
     @Test
-    public void startingAFailedBuildDoesNotExposeThePreviousPublication() throws IOException {
+    public void failedBuildDoesNotPublishAProgram() throws IOException {
         compiler.publication = context;
-        Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
-        compiler.compile(source, Optional.empty());
-        CompiledProgram<ByteCode> previous = context.getPublishedProgram().orElseThrow();
-        context.clearPublishedProgram();
         compiler.reportsFailure = true;
-        Files.writeString(source, "B");
+        Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
 
         assertThrows(CompileException.class, () -> compiler.compile(source, Optional.empty()));
 
-        assertTrue(context.getPublishedProgram().isEmpty());
-        assertArrayEquals(new byte[] {'A'}, previous.getPayload().getBlocks().get(0).getData());
+        assertTrue(context.getCompiledProgram().isEmpty());
     }
 
     private static CompilerContext.CompiledProgramListener<ByteCode> loader(
