@@ -11,7 +11,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -29,7 +28,7 @@ import java.util.concurrent.CopyOnWriteArraySet;
  */
 public abstract class AbstractCompiler extends AbstractPlugin implements Compiler {
     private final Set<CompilerListener> listeners = new CopyOnWriteArraySet<>();
-    private final Set<AbstractCompilerContext<?>> publishedContexts = new HashSet<>();
+    private final Set<AbstractCompilerContext<?>> publishedContexts = new CopyOnWriteArraySet<>();
     private Build build;
 
     /**
@@ -56,18 +55,18 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
 
     /** Publishes a successful build through a context owned by this compiler. */
     protected final <C> void publishProgram(AbstractCompilerContext<C> context, CompiledProgram<C> program) {
-        context.publish(program);
+        context.setCompiledProgram(program);
         publishedContexts.add(context);
     }
 
     @Override
     public final synchronized void compile(Path inputPath, Optional<Path> outputPath) {
         if (build != null) throw new IllegalStateException("A build is already in progress");
-        clearPublications();
         Build current = new Build();
         build = current;
         boolean successful = false;
         try {
+            clearCompiledPrograms();
             listeners.forEach(CompilerListener::onStart);
             PluginDescriptor descriptor = getPluginDescriptor();
             info(descriptor.title() + ", version " + descriptor.version());
@@ -83,14 +82,14 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
             if (!current.failed) error(failure.getMessage());
             throw failure;
         } finally {
-            if (!successful) clearPublications();
+            if (!successful) clearCompiledPrograms();
             build = null;
             listeners.forEach(CompilerListener::onFinish);
         }
     }
 
-    private void clearPublications() {
-        publishedContexts.forEach(AbstractCompilerContext::clearPublication);
+    private void clearCompiledPrograms() {
+        publishedContexts.forEach(AbstractCompilerContext::clearCompiledProgram);
         publishedContexts.clear();
     }
 
@@ -141,7 +140,9 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
     }
 
     private void report(CompilerMessage message) {
-        if (build != null && message.getType() == CompilerMessage.Type.ERROR) build.failed = true;
+        if (build != null && message.getType() == CompilerMessage.Type.ERROR) {
+            build.failed = true;
+        }
         listeners.forEach(listener -> listener.onMessage(message));
     }
 
@@ -149,5 +150,4 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
         private final Map<Path, String> sourceTexts = new HashMap<>();
         private boolean failed;
     }
-
 }

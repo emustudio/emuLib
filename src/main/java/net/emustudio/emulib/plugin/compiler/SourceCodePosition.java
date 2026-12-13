@@ -12,6 +12,7 @@ import java.util.Objects;
  */
 @Immutable
 public class SourceCodePosition {
+
     /**
      * Line
      */
@@ -60,7 +61,7 @@ public class SourceCodePosition {
      * @param column   zero-based Unicode code-point column
      * @param fileName file name (non-null)
      */
-    public SourceCodePosition(int line, int column, String fileName) {
+    private SourceCodePosition(int line, int column, String fileName) {
         this.line = line;
         this.column = column;
         this.fileName = Objects.requireNonNull(fileName);

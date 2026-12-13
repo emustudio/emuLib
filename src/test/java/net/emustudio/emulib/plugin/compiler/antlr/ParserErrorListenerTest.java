@@ -17,7 +17,7 @@ public class ParserErrorListenerTest {
             new ParserErrorListener("file.asm").syntaxError(null, null, 3, 7, "bad input", null);
             fail("Expected CompileException");
         } catch (CompileException e) {
-            assertEquals(new SourceCodePosition(3, 7, "file.asm"), e.position);
+            assertEquals(SourceCodePosition.of(3, 7, "file.asm"), e.position);
             assertEquals("bad input", e.getMessage());
         }
     }

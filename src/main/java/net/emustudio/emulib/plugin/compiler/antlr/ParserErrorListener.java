@@ -28,6 +28,6 @@ public class ParserErrorListener extends BaseErrorListener {
     @Override
     public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol, int line, int charPositionInLine,
                             String msg, RecognitionException e) {
-        throw new CompileException(new SourceCodePosition(line, charPositionInLine, fileName), msg, e);
+        throw new CompileException(SourceCodePosition.of(line, charPositionInLine, fileName), msg, e);
     }
 }

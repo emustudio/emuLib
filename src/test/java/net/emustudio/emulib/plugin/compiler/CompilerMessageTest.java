@@ -9,7 +9,7 @@ import java.util.Optional;
 import static org.junit.Assert.assertEquals;
 
 public class CompilerMessageTest {
-    private final SourceCodePosition position = new SourceCodePosition(3, 4, "file.asm");
+    private final SourceCodePosition position = SourceCodePosition.of(3, 4, "file.asm");
 
     @Test
     public void testMessageWithPosition() {

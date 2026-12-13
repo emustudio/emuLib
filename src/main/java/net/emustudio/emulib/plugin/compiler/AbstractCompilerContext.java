@@ -8,33 +8,31 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-/** Thread-safe listener registration and publication for compiler contexts. */
+/**
+ * Thread-safe listener registration and publication for compiler contexts.
+ */
 public abstract class AbstractCompilerContext<C> implements CompilerContext<C> {
-    private final Class<C> payloadClass;
     private final Map<CompiledProgramListener<C>, String> listeners = new LinkedHashMap<>();
-    private volatile CompiledProgram<C> publishedProgram;
-
-    protected AbstractCompilerContext(Class<C> payloadClass) {
-        this.payloadClass = Objects.requireNonNull(payloadClass);
-    }
+    private volatile CompiledProgram<C> program;
 
     @Override
-    public final Class<C> getPayloadClass() {
-        return payloadClass;
+    public final Optional<CompiledProgram<C>> getCompiledProgram() {
+        return Optional.ofNullable(program);
     }
 
-    @Override
-    public final Optional<CompiledProgram<C>> getPublishedProgram() {
-        return Optional.ofNullable(publishedProgram);
+    protected final void setCompiledProgram(CompiledProgram<C> program) {
+        this.program = Objects.requireNonNull(program);
     }
 
-    protected final void clearPublication() {
-        publishedProgram = null;
+    final void clearCompiledProgram() {
+        program = null;
     }
 
     @Override
     public final synchronized void addCompiledProgramListener(String name, CompiledProgramListener<C> listener) {
-        if (name.isBlank()) throw new IllegalArgumentException("Load target name must not be blank");
+        if (Objects.requireNonNull(name).isBlank()) {
+            throw new IllegalArgumentException("Load target name must not be blank");
+        }
         listeners.put(Objects.requireNonNull(listener), name);
     }
 
@@ -46,9 +44,5 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C> {
     @Override
     public final synchronized Map<CompiledProgramListener<C>, String> getCompiledProgramListeners() {
         return Collections.unmodifiableMap(new LinkedHashMap<>(listeners));
-    }
-
-    protected final void publish(CompiledProgram<C> program) {
-        publishedProgram = Objects.requireNonNull(program);
     }
 }
