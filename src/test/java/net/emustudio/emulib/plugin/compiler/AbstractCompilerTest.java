@@ -12,12 +12,12 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-import java.io.IOError;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.function.Consumer;
@@ -110,13 +110,11 @@ public class AbstractCompilerTest {
     @Test
     public void compilerWithoutPublicationUsesItsDefaultOutputPath() {
         Path input = Path.of("dir/program.asm");
-        List<CompiledProgram<ByteCode>> publications = new ArrayList<>();
-        context.addPublicationListener((program, loadable) -> publications.add(program));
 
         compiler.compile(input, Optional.empty());
 
         assertEquals(Path.of("dir/program.hex"), compiler.selectedOutput);
-        assertTrue(publications.isEmpty());
+        assertTrue(context.getPublishedProgram().isEmpty());
         assertEquals(List.of("start", "INFO:title, version 1.0", "WARNING:warn", "finish"), events);
     }
 
@@ -157,92 +155,43 @@ public class AbstractCompilerTest {
     }
 
     @Test
-    public void unsuccessfulBuildDoesNotPublishAndKeepsPreviouslyAcceptedBuildLoadable() throws IOException {
+    public void publicationStoresTheBuildWithoutConsultingNamedTargets() throws IOException {
         compiler.publication = context;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
-        List<CompiledProgram<ByteCode>> publications = new ArrayList<>();
+        List<CompiledProgram<ByteCode>> checked = new ArrayList<>();
         List<CompiledProgram<ByteCode>> loaded = new ArrayList<>();
-        context.addPublicationListener((program, loadable) -> publications.add(program));
-        context.addCompiledProgramListener(loader(program -> true, loaded::add));
+        var memory = loader(checked::add, loaded::add);
+        var disk = loader(checked::add, loaded::add);
+        context.addCompiledProgramListener("memory", memory);
+        context.addCompiledProgramListener("disk", disk);
+
         compiler.compile(source, Optional.empty());
-        CompiledProgram<ByteCode> program = publications.get(0);
-        events.clear();
+
+        CompiledProgram<ByteCode> program = context.getPublishedProgram().orElseThrow();
+        assertArrayEquals(new byte[] {'A'}, program.getPayload().getBlocks().get(0).getData());
+        assertEquals("A", program.getSourceTexts().get(source));
+        assertEquals(List.of("memory", "disk"), new ArrayList<>(context.getCompiledProgramListeners().values()));
+        assertTrue(checked.isEmpty());
+        assertTrue(loaded.isEmpty());
+
+        context.removeCompiledProgramListener(memory);
+        assertEquals(Map.of(disk, "disk"), context.getCompiledProgramListeners());
+    }
+
+    @Test
+    public void startingAFailedBuildDoesNotExposeThePreviousPublication() throws IOException {
+        compiler.publication = context;
+        Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
+        compiler.compile(source, Optional.empty());
+        CompiledProgram<ByteCode> previous = context.getPublishedProgram().orElseThrow();
+        context.clearPublishedProgram();
         compiler.reportsFailure = true;
         Files.writeString(source, "B");
 
         assertThrows(CompileException.class, () -> compiler.compile(source, Optional.empty()));
 
-        assertEquals(List.of(program), publications);
-        assertTrue(loaded.isEmpty());
-        assertEquals(List.of("start", "INFO:title, version 1.0", "WARNING:warn", "ERROR:bad source", "finish"), events);
-
-        compiler.loadProgram(program);
-
-        assertEquals(List.of(program), loaded);
-        ByteCode code = program.getPayload();
-        assertArrayEquals(new byte[] {'A'}, code.getBlocks().get(0).getData());
-        assertEquals("A", program.getSourceTexts().get(source));
-    }
-
-    @Test
-    public void publishesTheBuildWithTheSelectedLoadTargetAvailable() throws IOException {
-        compiler.publication = context;
-        Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
-        List<CompiledProgram<ByteCode>> removedListenerOffers = new ArrayList<>();
-        List<CompiledProgram<ByteCode>> publications = new ArrayList<>();
-        List<CompiledProgram<ByteCode>> loaded = new ArrayList<>();
-        CompilerContext.CompiledProgramListener<ByteCode> removed = loader(removedListenerOffers::add, program -> { });
-        context.addCompiledProgramListener(removed);
-        context.removeCompiledProgramListener(removed);
-        context.addCompiledProgramListener(loader(program -> {
-            throw new IOError(new IOException("Subscriber unavailable"));
-        }, program -> { }));
-        context.addCompiledProgramListener(loader(program -> true, loaded::add));
-        context.addPublicationListener((program, loadable) -> {
-            publications.add(program);
-            if (loadable) compiler.loadProgram(program);
-        });
-
-        compiler.compile(source, Optional.empty());
-
-        assertEquals(1, publications.size());
-        assertTrue(removedListenerOffers.isEmpty());
-        assertEquals(publications, loaded);
-        TestCompiler otherCompiler = new TestCompiler(1, ApplicationApi.UNAVAILABLE, PluginSettings.UNAVAILABLE);
-        assertThrows(IllegalStateException.class, () -> otherCompiler.loadProgram(publications.get(0)));
-    }
-
-    @Test
-    public void publishesTheBuildEvenWhenNoListenerAcceptsIt() throws IOException {
-        compiler.publication = context;
-        Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
-        List<CompiledProgram<ByteCode>> publications = new ArrayList<>();
-        List<Boolean> loadAvailability = new ArrayList<>();
-        context.addPublicationListener((program, loadable) -> {
-            publications.add(program);
-            loadAvailability.add(loadable);
-        });
-
-        compiler.compile(source, Optional.empty());
-
-        assertEquals(1, publications.size());
-        assertEquals(List.of(false), loadAvailability);
-        assertThrows(IllegalStateException.class, () -> compiler.loadProgram(publications.get(0)));
-    }
-
-    @Test
-    public void removingAPublicationListenerStopsItFromReceivingAnotherBuild() throws IOException {
-        compiler.publication = context;
-        Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
-        List<CompiledProgram<ByteCode>> publications = new ArrayList<>();
-        Runnable unsubscribe = context.addPublicationListener((program, loadable) -> publications.add(program));
-        compiler.compile(source, Optional.empty());
-        CompiledProgram<ByteCode> first = publications.get(0);
-
-        unsubscribe.run();
-        compiler.compile(source, Optional.empty());
-
-        assertEquals(List.of(first), publications);
+        assertTrue(context.getPublishedProgram().isEmpty());
+        assertArrayEquals(new byte[] {'A'}, previous.getPayload().getBlocks().get(0).getData());
     }
 
     private static CompilerContext.CompiledProgramListener<ByteCode> loader(
