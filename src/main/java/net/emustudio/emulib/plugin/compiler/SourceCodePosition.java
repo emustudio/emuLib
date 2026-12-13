@@ -7,7 +7,8 @@ import javax.annotation.concurrent.Immutable;
 import java.util.Objects;
 
 /**
- * Position in the source code.
+ * Position in source code. Lines start at 1 and columns count Unicode code points from 0.
+ * A tab counts as one code point.
  */
 @Immutable
 public class SourceCodePosition {

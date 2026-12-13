@@ -50,13 +50,13 @@ public class AbstractCompilerTest {
                 error("bad source");
                 return;
             }
-            if (toThrow != null) throw toThrow;
             if (publication != null) {
                 byteCode[0] = (byte) readSource(input).charAt(0);
                 publishProgram(publication, new CompiledProgram<>(new ByteCode(4, byteCode), OptionalInt.of(4), List.of(),
                         sourceTexts(),
                         List.of(new Artifact(output, getOutputFileTypes().get(0)))));
             }
+            if (toThrow != null) throw toThrow;
         }
 
         @Override
@@ -195,6 +195,17 @@ public class AbstractCompilerTest {
 
         assertTrue(context.getCompiledProgram().isEmpty());
         assertArrayEquals(new byte[] {'A'}, previous.getPayload().getBlocks().get(0).getData());
+    }
+
+    @Test
+    public void failureAfterPublishingClearsTheNewPublication() throws IOException {
+        compiler.publication = context;
+        compiler.toThrow = new IOException("Build could not finish");
+        Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
+
+        assertThrows(CompileException.class, () -> compiler.compile(source, Optional.empty()));
+
+        assertTrue(context.getCompiledProgram().isEmpty());
     }
 
     private static CompilerContext.CompiledProgramListener<ByteCode> loader(

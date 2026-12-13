@@ -150,5 +150,4 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
         private final Map<Path, String> sourceTexts = new HashMap<>();
         private boolean failed;
     }
-
 }
