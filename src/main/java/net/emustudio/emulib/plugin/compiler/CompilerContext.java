@@ -47,11 +47,6 @@ public interface CompilerContext<C> extends Context {
             return "Compiled program load target";
         }
 
-        /** Whether the host should pause execution for the load and prepare the CPU and debugger afterward. */
-        default boolean preparesExecution() {
-            return false;
-        }
-
         /** Called by the host after compilation. Implementations must not change emulator state. */
         default boolean canLoadProgram(CompiledProgram<C> program) {
             return false;
@@ -59,8 +54,7 @@ public interface CompilerContext<C> extends Context {
 
         /**
          * Loads the supplied snapshot on request from the host. The request can outlive
-         * the build that created it. Targets that do not prepare execution coordinate
-         * their own side effects with the virtual computer.
+         * the build that created it.
          *
          * @param program the snapshot associated with the selected load action
          */
