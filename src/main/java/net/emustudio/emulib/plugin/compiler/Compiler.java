@@ -34,7 +34,8 @@ public interface Compiler extends Plugin {
     void removeCompilerListener(CompilerListener listener);
 
     /**
-     * Compile given input file.
+     * Compiles the given input file. The compiler clears previous publications before starting
+     * and leaves no publication on failure.
      * <p>
      * If output path is not given, it is derived by replacing the source file extension of the input path.
      *

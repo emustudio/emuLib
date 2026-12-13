@@ -28,8 +28,7 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C> {
         return Optional.ofNullable(publishedProgram);
     }
 
-    @Override
-    public final void clearPublishedProgram() {
+    protected final void clearPublication() {
         publishedProgram = null;
     }
 

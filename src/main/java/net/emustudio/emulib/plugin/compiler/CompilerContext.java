@@ -16,11 +16,8 @@ public interface CompilerContext<C> extends Context {
     /** The payload type this context was registered to provide. */
     Class<C> getPayloadClass();
 
-    /** Returns the program published since the host last cleared this context. */
+    /** Returns the latest publication, cleared when the compiler starts another build. */
     Optional<CompiledProgram<C>> getPublishedProgram();
-
-    /** Clears the publication before the host starts a new build. */
-    void clearPublishedProgram();
 
     /**
      * Registers a load target. The host can display the name after “Load to”.

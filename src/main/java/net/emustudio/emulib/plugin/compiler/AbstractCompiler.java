@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -28,6 +29,7 @@ import java.util.concurrent.CopyOnWriteArraySet;
  */
 public abstract class AbstractCompiler extends AbstractPlugin implements Compiler {
     private final Set<CompilerListener> listeners = new CopyOnWriteArraySet<>();
+    private final Set<AbstractCompilerContext<?>> publishedContexts = new HashSet<>();
     private Build build;
 
     /**
@@ -55,13 +57,16 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
     /** Publishes a successful build through a context owned by this compiler. */
     protected final <C> void publishProgram(AbstractCompilerContext<C> context, CompiledProgram<C> program) {
         context.publish(program);
+        publishedContexts.add(context);
     }
 
     @Override
     public final synchronized void compile(Path inputPath, Optional<Path> outputPath) {
         if (build != null) throw new IllegalStateException("A build is already in progress");
+        clearPublications();
         Build current = new Build();
         build = current;
+        boolean successful = false;
         try {
             listeners.forEach(CompilerListener::onStart);
             PluginDescriptor descriptor = getPluginDescriptor();
@@ -69,6 +74,7 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
             Path output = outputPath.orElseGet(() -> outputPath(inputPath, getOutputFileTypes().get(0)));
             compile(inputPath, output);
             if (current.failed) throw new CompileException("Compilation failed");
+            successful = true;
         } catch (CompileException failure) {
             if (!current.failed) error(failure.position, failure.getMessage());
             throw failure;
@@ -77,9 +83,15 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
             if (!current.failed) error(failure.getMessage());
             throw failure;
         } finally {
+            if (!successful) clearPublications();
             build = null;
             listeners.forEach(CompilerListener::onFinish);
         }
+    }
+
+    private void clearPublications() {
+        publishedContexts.forEach(AbstractCompilerContext::clearPublication);
+        publishedContexts.clear();
     }
 
     @Override
