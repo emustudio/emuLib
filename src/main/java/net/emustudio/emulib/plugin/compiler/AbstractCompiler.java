@@ -28,6 +28,7 @@ import java.util.concurrent.CopyOnWriteArraySet;
  */
 public abstract class AbstractCompiler extends AbstractPlugin implements Compiler {
     private final Set<CompilerListener> listeners = new CopyOnWriteArraySet<>();
+    private final Set<AbstractCompilerContext<?>> publishedContexts = new CopyOnWriteArraySet<>();
     private Build build;
 
     /**
@@ -55,6 +56,7 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
     /** Publishes a successful build through a context owned by this compiler. */
     protected final <C> void publishProgram(AbstractCompilerContext<C> context, CompiledProgram<C> program) {
         context.setCompiledProgram(program);
+        publishedContexts.add(context);
     }
 
     @Override
@@ -62,13 +64,16 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
         if (build != null) throw new IllegalStateException("A build is already in progress");
         Build current = new Build();
         build = current;
+        boolean successful = false;
         try {
+            clearCompiledPrograms();
             listeners.forEach(CompilerListener::onStart);
             PluginDescriptor descriptor = getPluginDescriptor();
             info(descriptor.title() + ", version " + descriptor.version());
             Path output = outputPath.orElseGet(() -> outputPath(inputPath, getOutputFileTypes().get(0)));
             compile(inputPath, output);
             if (current.failed) throw new CompileException("Compilation failed");
+            successful = true;
         } catch (CompileException failure) {
             if (!current.failed) error(failure.position, failure.getMessage());
             throw failure;
@@ -77,9 +82,15 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
             if (!current.failed) error(failure.getMessage());
             throw failure;
         } finally {
+            if (!successful) clearCompiledPrograms();
             build = null;
             listeners.forEach(CompilerListener::onFinish);
         }
+    }
+
+    private void clearCompiledPrograms() {
+        publishedContexts.forEach(AbstractCompilerContext::clearCompiledProgram);
+        publishedContexts.clear();
     }
 
     @Override
@@ -129,7 +140,9 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
     }
 
     private void report(CompilerMessage message) {
-        if (build != null && message.getType() == CompilerMessage.Type.ERROR) build.failed = true;
+        if (build != null && message.getType() == CompilerMessage.Type.ERROR) {
+            build.failed = true;
+        }
         listeners.forEach(listener -> listener.onMessage(message));
     }
 

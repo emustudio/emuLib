@@ -11,15 +11,13 @@ import java.util.Objects;
  */
 @Immutable
 public class SourceCodePosition {
-    /** Column units for compiler source mappings; adapters translate to UTF-16 using captured text. */
-    public enum ColumnUnit { UNKNOWN, UTF16, CODE_POINT }
 
     /**
      * Line
      */
     public final int line;
     /**
-     * Column
+     * Zero-based Unicode code-point column.
      */
     public final int column;
 
@@ -40,7 +38,7 @@ public class SourceCodePosition {
     /**
      * Gets column
      *
-     * @return column
+     * @return zero-based Unicode code-point column
      */
     public int getColumn() {
         return column;
@@ -59,10 +57,10 @@ public class SourceCodePosition {
      * Creates new SourceCodePosition object
      *
      * @param line     line
-     * @param column   column
+     * @param column   zero-based Unicode code-point column
      * @param fileName file name (non-null)
      */
-    public SourceCodePosition(int line, int column, String fileName) {
+    private SourceCodePosition(int line, int column, String fileName) {
         this.line = line;
         this.column = column;
         this.fileName = Objects.requireNonNull(fileName);
@@ -72,7 +70,7 @@ public class SourceCodePosition {
      * Creates new SourceCodePosition object
      *
      * @param line     line
-     * @param column   column
+     * @param column   zero-based Unicode code-point column
      * @param fileName file name (non-null)
      * @return SourceCodePosition object
      */

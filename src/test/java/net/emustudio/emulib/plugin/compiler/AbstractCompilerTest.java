@@ -54,7 +54,7 @@ public class AbstractCompilerTest {
             if (publication != null) {
                 byteCode[0] = (byte) readSource(input).charAt(0);
                 publishProgram(publication, new CompiledProgram<>(new ByteCode(4, byteCode), OptionalInt.of(4), List.of(),
-                        sourceTexts(), getSourcePositionColumnUnit(),
+                        sourceTexts(),
                         List.of(new Artifact(output, getOutputFileTypes().get(0)))));
             }
         }
@@ -134,7 +134,7 @@ public class AbstractCompilerTest {
 
     @Test
     public void sourceErrorIsThrownAndReportedOnceWithItsPosition() {
-        SourceCodePosition position = new SourceCodePosition(1, 2, "f.asm");
+        SourceCodePosition position = SourceCodePosition.of(1, 2, "f.asm");
         CompileException sourceError = new CompileException(position, "bad");
         compiler.toThrow = sourceError;
 
@@ -184,14 +184,17 @@ public class AbstractCompilerTest {
     }
 
     @Test
-    public void failedBuildDoesNotPublishAProgram() throws IOException {
+    public void failedBuildClearsPreviousProgram() throws IOException {
         compiler.publication = context;
-        compiler.reportsFailure = true;
         Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
+        compiler.compile(source, Optional.empty());
+        CompiledProgram<ByteCode> previous = context.getCompiledProgram().orElseThrow();
+        compiler.reportsFailure = true;
 
         assertThrows(CompileException.class, () -> compiler.compile(source, Optional.empty()));
 
         assertTrue(context.getCompiledProgram().isEmpty());
+        assertArrayEquals(new byte[] {'A'}, previous.getPayload().getBlocks().get(0).getData());
     }
 
     private static CompilerContext.CompiledProgramListener<ByteCode> loader(

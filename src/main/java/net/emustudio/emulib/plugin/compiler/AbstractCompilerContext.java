@@ -24,6 +24,10 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C> {
         this.program = Objects.requireNonNull(program);
     }
 
+    final void clearCompiledProgram() {
+        program = null;
+    }
+
     @Override
     public final synchronized void addCompiledProgramListener(String name, CompiledProgramListener<C> listener) {
         if (Objects.requireNonNull(name).isBlank()) {

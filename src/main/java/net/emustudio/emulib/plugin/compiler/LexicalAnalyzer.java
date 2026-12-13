@@ -56,9 +56,7 @@ public interface LexicalAnalyzer {
         reset(array, 0, array.length);
         List<Token> result = new ArrayList<>();
         while (hasNext()) {
-            Token token = next();
-            result.add(new SourceToken(token.getType(), token.getOffset(), token.getText(), token.getSymbolName(),
-                    token.getReferencedFile()));
+            result.add(next());
         }
         return List.copyOf(result);
     }
