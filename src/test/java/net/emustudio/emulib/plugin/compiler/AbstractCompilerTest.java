@@ -53,7 +53,7 @@ public class AbstractCompilerTest {
             if (publication != null) {
                 byteCode[0] = (byte) readSource(input).charAt(0);
                 publishProgram(publication, new CompiledProgram<>(new ByteCode(4, byteCode), OptionalInt.of(4), List.of(),
-                        sourceTexts(), getSourcePositionColumnUnit(),
+                        sourceTexts(),
                         List.of(new Artifact(output, getOutputFileTypes().get(0)))));
             }
             if (toThrow != null) throw toThrow;

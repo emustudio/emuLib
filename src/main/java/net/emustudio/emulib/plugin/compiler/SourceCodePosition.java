@@ -7,19 +7,17 @@ import javax.annotation.concurrent.Immutable;
 import java.util.Objects;
 
 /**
- * Position in the source code.
+ * Position in source code. Lines start at 1 and columns count Unicode code points from 0.
+ * A tab counts as one code point.
  */
 @Immutable
 public class SourceCodePosition {
-    /** Column units for compiler source mappings; adapters translate to UTF-16 using captured text. */
-    public enum ColumnUnit { UNKNOWN, UTF16, CODE_POINT }
-
     /**
      * Line
      */
     public final int line;
     /**
-     * Column
+     * Zero-based Unicode code-point column.
      */
     public final int column;
 
@@ -40,7 +38,7 @@ public class SourceCodePosition {
     /**
      * Gets column
      *
-     * @return column
+     * @return zero-based Unicode code-point column
      */
     public int getColumn() {
         return column;
@@ -59,7 +57,7 @@ public class SourceCodePosition {
      * Creates new SourceCodePosition object
      *
      * @param line     line
-     * @param column   column
+     * @param column   zero-based Unicode code-point column
      * @param fileName file name (non-null)
      */
     public SourceCodePosition(int line, int column, String fileName) {
@@ -72,7 +70,7 @@ public class SourceCodePosition {
      * Creates new SourceCodePosition object
      *
      * @param line     line
-     * @param column   column
+     * @param column   zero-based Unicode code-point column
      * @param fileName file name (non-null)
      * @return SourceCodePosition object
      */
