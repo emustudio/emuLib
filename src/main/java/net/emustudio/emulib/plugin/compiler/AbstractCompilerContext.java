@@ -2,21 +2,17 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.compiler;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.CopyOnWriteArraySet;
-import java.util.function.BiConsumer;
-import java.util.function.Consumer;
+import java.util.Optional;
 
 /** Thread-safe listener registration and publication for compiler contexts. */
 public abstract class AbstractCompilerContext<C> implements CompilerContext<C> {
-    private static final Logger LOGGER = LoggerFactory.getLogger(AbstractCompilerContext.class);
     private final Class<C> payloadClass;
-    private final Set<CompiledProgramListener<C>> listeners = new CopyOnWriteArraySet<>();
-    private final Set<BiConsumer<CompiledProgram<C>, Boolean>> publicationListeners = new CopyOnWriteArraySet<>();
+    private final Map<CompiledProgramListener<C>, String> listeners = new LinkedHashMap<>();
+    private volatile CompiledProgram<C> publishedProgram;
 
     protected AbstractCompilerContext(Class<C> payloadClass) {
         this.payloadClass = Objects.requireNonNull(payloadClass);
@@ -28,45 +24,32 @@ public abstract class AbstractCompilerContext<C> implements CompilerContext<C> {
     }
 
     @Override
-    public final Runnable addPublicationListener(BiConsumer<CompiledProgram<C>, Boolean> listener) {
-        publicationListeners.add(Objects.requireNonNull(listener));
-        return () -> publicationListeners.remove(listener);
+    public final Optional<CompiledProgram<C>> getPublishedProgram() {
+        return Optional.ofNullable(publishedProgram);
     }
 
     @Override
-    public final void addCompiledProgramListener(CompiledProgramListener<C> listener) {
-        listeners.add(Objects.requireNonNull(listener));
+    public final void clearPublishedProgram() {
+        publishedProgram = null;
     }
 
     @Override
-    public final void removeCompiledProgramListener(CompiledProgramListener<C> listener) {
+    public final synchronized void addCompiledProgramListener(String name, CompiledProgramListener<C> listener) {
+        if (name.isBlank()) throw new IllegalArgumentException("Load target name must not be blank");
+        listeners.put(Objects.requireNonNull(listener), name);
+    }
+
+    @Override
+    public final synchronized void removeCompiledProgramListener(CompiledProgramListener<C> listener) {
         listeners.remove(listener);
     }
 
-    protected final synchronized void publish(CompiledProgram<C> program, Consumer<CompiledProgramListener<C>> onLoadTarget) {
-        Objects.requireNonNull(program);
-        boolean loadable = false;
-        for (CompiledProgramListener<C> listener : listeners) {
-            try {
-                if (listener.canLoadProgram(program)) {
-                    onLoadTarget.accept(listener);
-                    loadable = true;
-                    break;
-                }
-            } catch (VirtualMachineError | ThreadDeath fatal) {
-                throw fatal;
-            } catch (Throwable failure) {
-                LOGGER.warn("Compiled program listener failed", failure);
-            }
-        }
-        for (BiConsumer<CompiledProgram<C>, Boolean> listener : publicationListeners) {
-            try {
-                listener.accept(program, loadable);
-            } catch (VirtualMachineError | ThreadDeath fatal) {
-                throw fatal;
-            } catch (Throwable failure) {
-                LOGGER.warn("Compiler publication listener failed", failure);
-            }
-        }
+    @Override
+    public final synchronized Map<CompiledProgramListener<C>, String> getCompiledProgramListeners() {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(listeners));
+    }
+
+    protected final void publish(CompiledProgram<C> program) {
+        publishedProgram = Objects.requireNonNull(program);
     }
 }
