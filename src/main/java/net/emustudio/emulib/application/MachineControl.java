@@ -64,7 +64,7 @@ public interface MachineControl {
         }
 
         @Override
-        public CompletableFuture<Void> mutate(Runnable mutation) {
+        public CompletableFuture<Void> runWhilePaused(Runnable operation) {
             return unavailableCommand();
         }
 
@@ -137,12 +137,13 @@ public interface MachineControl {
     CompletableFuture<Void> resetDevices();
 
     /**
-     * Runs a device operation on the virtual computer's execution worker. The virtual computer must
-     * be idle with CPU execution paused. Submit any follow-up commands after the future completes.
+     * Runs an operation on the virtual computer's execution worker while the CPU is paused.
+     * If the virtual computer is busy or the CPU is running, the future fails with
+     * {@link IllegalStateException}. Submit any follow-up commands after the future completes.
      *
-     * @param mutation the non-null operation to run on the execution worker
+     * @param operation the non-null operation to run
      * @return a future that completes after the operation returns
      * @throws NullPointerException if the operation is {@code null} and control is available
      */
-    CompletableFuture<Void> mutate(Runnable mutation);
+    CompletableFuture<Void> runWhilePaused(Runnable operation);
 }
