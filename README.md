@@ -97,7 +97,7 @@ The table below groups helper methods by asymptotic cost.
 | `Bits(int, int)`, `Bits.toBytes()`, `Bits.reverseBytes()`, `Bits.reverseBits()`, `Bits.absolute()`, `Bits.shiftLeft()`, `Bits.shiftRight()`<br>`Numbers.reverseBits(...)`, `Numbers.readBits(...)`, `Numbers.readInt(...)`, `Numbers.writeInt(...)`, `Numbers.bcd2bin(...)`, `Numbers.bin2bcd(...)` | `O(1)` |
 | `Numbers.nativeBytesToBytes(...)` | `O(n)` |
 | `Numbers.formatHex(...)`, `Numbers.formatBinary(...)` | `O(L)` |
-| `Numbers.parseRadix(...)`, `ParsingUtils.parseNumber(...)` | `O(s)` |
+| `Numbers.parseRadix(...)` | `O(s)` |
 
 ## Getting Started With Plugin Development
 
