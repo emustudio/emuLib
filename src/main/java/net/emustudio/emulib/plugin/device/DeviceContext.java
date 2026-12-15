@@ -38,7 +38,7 @@ public interface DeviceContext<R, W> extends Context {
      * @param port full I/O port address
      * @return true if the device responds to the read
      */
-    default boolean acceptsRead(int port) {
+    default boolean canRead(int port) {
         return true;
     }
 
@@ -49,7 +49,7 @@ public interface DeviceContext<R, W> extends Context {
      * @param port full I/O port address
      * @return true if the device responds to the write
      */
-    default boolean acceptsWrite(int port) {
+    default boolean canWrite(int port) {
         return true;
     }
 
