@@ -32,6 +32,28 @@ public interface DeviceContext<R, W> extends Context {
     Class<? super W> getWriteType();
 
     /**
+     * Returns whether this device responds to a read at the full I/O port address.
+     * The default accepts every address in the port slots where the device is attached.
+     *
+     * @param port full I/O port address
+     * @return true if the device responds to the read
+     */
+    default boolean canRead(int port) {
+        return true;
+    }
+
+    /**
+     * Returns whether this device responds to a write at the full I/O port address.
+     * The default accepts every address in the port slots where the device is attached.
+     *
+     * @param port full I/O port address
+     * @return true if the device responds to the write
+     */
+    default boolean canWrite(int port) {
+        return true;
+    }
+
+    /**
      * Reads one value at the given address. A read may change device state.
      *
      * @param address address in this context's address space
