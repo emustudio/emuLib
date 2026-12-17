@@ -4,7 +4,7 @@ package net.emustudio.emulib.ui.components;
 
 import net.emustudio.emulib.application.ui.Dialogs;
 import net.emustudio.emulib.io.FileType;
-import net.emustudio.emulib.recording.RecordingSession;
+import net.emustudio.emulib.io.recording.RecordingSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

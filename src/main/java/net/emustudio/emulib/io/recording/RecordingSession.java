@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2006-2026 Peter Jakubčo
    SPDX-License-Identifier: GPL-3.0-or-later */
-package net.emustudio.emulib.recording;
+package net.emustudio.emulib.io.recording;
 
 import javax.annotation.concurrent.ThreadSafe;
 import org.jcodec.api.awt.AWTSequenceEncoder;
