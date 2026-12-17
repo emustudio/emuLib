@@ -10,6 +10,7 @@ import org.junit.rules.TemporaryFolder;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -165,5 +166,39 @@ public class DriveIOTest {
         for (int i = CpmFormat.RECORD_SIZE; i < 256; i++) {
             assertEquals("byte " + i, 0, bytes[(int) offset + i]);
         }
+    }
+
+    @Test
+    public void testStagedWriteKeepsBytesOfTheCall() throws Exception {
+        Position position = cpmFormat.blockToPosition(2);
+        long offset = cpmFormat.positionToOffset(position);
+        ByteBuffer record = ByteBuffer.allocate(CpmFormat.RECORD_SIZE);
+        Arrays.fill(record.array(), (byte) 1);
+
+        try (FileChannel channel = FileChannel.open(imageFile, READ, WRITE)) {
+            DriveIO io = DriveIO.forMountedImage(cpmFormat, channel);
+            io.writeRecord(position, record);
+            Arrays.fill(record.array(), (byte) 2);
+            io.commit();
+        }
+
+        assertEquals(1, Files.readAllBytes(imageFile)[(int) offset]);
+    }
+
+    @Test
+    public void testChangingReadRecordDoesNotChangeStagedWrite() throws Exception {
+        Position position = cpmFormat.blockToPosition(2);
+        long offset = cpmFormat.positionToOffset(position);
+        ByteBuffer record = ByteBuffer.allocate(CpmFormat.RECORD_SIZE);
+        Arrays.fill(record.array(), (byte) 1);
+
+        try (FileChannel channel = FileChannel.open(imageFile, READ, WRITE)) {
+            DriveIO io = DriveIO.forMountedImage(cpmFormat, channel);
+            io.writeRecord(position, record);
+            io.readRecord(position).put(0, (byte) 2);
+            io.commit();
+        }
+
+        assertEquals(1, Files.readAllBytes(imageFile)[(int) offset]);
     }
 }

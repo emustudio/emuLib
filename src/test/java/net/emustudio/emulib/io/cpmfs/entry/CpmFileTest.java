@@ -190,6 +190,21 @@ public class CpmFileTest {
         new CpmFile((byte) 0, "A.B.C", 0, 0, (byte) 0, (byte) 0, (byte) 1, zeroAl());
     }
 
+    @Test(expected = IllegalArgumentException.class)
+    public void testConstructorRejectsNameLongerThan8() {
+        new CpmFile((byte) 0, "ABCDEFGHI.TXT", 0, 0, (byte) 0, (byte) 0, (byte) 1, zeroAl());
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testConstructorRejectsExtensionLongerThan3() {
+        new CpmFile((byte) 0, "ABC.TEXT", 0, 0, (byte) 0, (byte) 0, (byte) 1, zeroAl());
+    }
+
+    @Test
+    public void testConstructorAcceptsFullLengthName() {
+        assertEquals("ABCDEFGH.TXT", new CpmFile((byte) 0, "ABCDEFGH.TXT", 0, 0, (byte) 0, (byte) 0, (byte) 1, zeroAl()).getFileName());
+    }
+
     @Test
     public void testFromEntryKeepsStoredNameWithInvalidChars() {
         ByteBuffer entry = ByteBuffer.allocate(ENTRY_SIZE);

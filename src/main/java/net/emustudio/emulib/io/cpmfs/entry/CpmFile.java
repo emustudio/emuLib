@@ -143,17 +143,14 @@ public class CpmFile implements CpmEntry {
      * @param bc           bytes used in the last record (Bc)
      * @param rc           records in the last logical extent (Rc)
      * @param al           the 16 raw Al bytes
-     * @throws IllegalArgumentException if the name or the extension has a character that cpm(5) forbids:
-     *                                  {@code < > . , ; : = ? * [ ]}. The dot before the extension is allowed.
+     * @throws IllegalArgumentException if the name is not valid, see {@link #checkFileName(String)}
      */
     public CpmFile(byte status, String fileName, int flags, int extentNumber, byte exm, byte bc, byte rc, List<Byte> al) {
         this.al = Collections.unmodifiableList(Objects.requireNonNull(al));
+        checkFileName(fileName);
         int lastDot = fileName.lastIndexOf('.');
         String name = fileName.substring(0, (lastDot == -1) ? fileName.length() : lastDot);
         String ext = (lastDot == -1) ? "" : fileName.substring(lastDot + 1);
-        if (INVALID_CHARS.matcher(name).find() || INVALID_CHARS.matcher(ext).find()) {
-            throw new IllegalArgumentException("File name contains invalid chars: " + fileName);
-        }
         this.fileName = name.toUpperCase(Locale.ENGLISH);
         this.fileExt = ext.toUpperCase(Locale.ENGLISH);
 
@@ -167,6 +164,30 @@ public class CpmFile implements CpmEntry {
         this.bc = bc;
         this.rc = rc;
         this.numberOfRecords = (ex & exm) * 128 + (rc & 0xFF);
+    }
+
+    /**
+     * Checks that a file name can be written to a directory entry.
+     * <p>
+     * An entry has 8 bytes for the name and 3 for the extension, padded with spaces. A longer name or extension
+     * would be cut or would run into the next field, so it is rejected rather than changed. The characters
+     * {@code < > . , ; : = ? * [ ]} are rejected as well, because cpm(5) forbids them: the CP/M command processor
+     * reads them as delimiters or wildcards and could not reach the file. The dot before the extension is allowed.
+     *
+     * @param fileName file name with an optional extension, such as {@code FILE.COM}
+     * @throws IllegalArgumentException if the name or the extension is too long or has a forbidden character
+     * @see <a href="https://manpages.debian.org/testing/cpmtools/cpm.5.en.html">cpm(5) – directory entries</a>
+     */
+    public static void checkFileName(String fileName) {
+        int lastDot = fileName.lastIndexOf('.');
+        String name = fileName.substring(0, (lastDot == -1) ? fileName.length() : lastDot);
+        String ext = (lastDot == -1) ? "" : fileName.substring(lastDot + 1);
+        if (name.length() > 8 || ext.length() > 3) {
+            throw new IllegalArgumentException("File name must have up to 8 characters and an extension of up to 3: " + fileName);
+        }
+        if (INVALID_CHARS.matcher(name).find() || INVALID_CHARS.matcher(ext).find()) {
+            throw new IllegalArgumentException("File name contains invalid chars: " + fileName);
+        }
     }
 
     // Names read from the disk are not checked, so that a listing does not fail on an entry written by another tool

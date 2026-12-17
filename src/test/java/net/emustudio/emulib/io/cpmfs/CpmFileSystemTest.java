@@ -296,4 +296,53 @@ public class CpmFileSystemTest {
         assertEquals((byte) 0xE5, image[DIRECTORY_OFFSET]);
         assertEquals(CpmPlusDiscLabel.STATUS_LABEL, image[DIRECTORY_OFFSET + 32]);
     }
+
+    @Test
+    public void testWriteDoesNotUseEntriesAboveDrm() throws IOException {
+        // 2 KiB directory block holds 64 entries, but DRM allows only 32
+        DiskParameterBlock dpb = DiskParameterBlock.fromBSH(16, 16, 4, 59, 31, 0x80, 0, 2);
+        CpmFormat format = new CpmFormat("grouped", dpb, 128, 1, Collections.emptyList(),
+                SectorOps.DUMMY, false, DateFormat.NOT_USED);
+        Path image = folder.getRoot().toPath().resolve("grouped.dsk");
+        DriveIO.format(image, format);
+
+        try (DriveIO drive = new DriveIO(image, format, READ, WRITE)) {
+            CpmFileSystem fs = new CpmFileSystem(drive);
+            for (int i = 0; i <= dpb.drm; i++) {
+                fs.writeFile("F" + i + ".TXT", "a");
+            }
+
+            IOException error = assertThrows(IOException.class, () -> fs.writeFile("EXTRA.TXT", "a"));
+
+            assertEquals("No free space in directory", error.getMessage());
+            assertEquals(dpb.drm + 1, fs.listExistingFiles().count());
+        }
+    }
+
+    @Test
+    public void testReadRejectsNameInMoreUserAreas() throws IOException {
+        openFs().writeFile("DATA.TXT", "user 1");
+        byte[] image = Files.readAllBytes(imageFile);
+        image[DIRECTORY_OFFSET] = 1;
+        Files.write(imageFile, image);
+        CpmFileSystem fs = openFs();
+        fs.writeUserZeroFile("DATA.TXT", "user 0".getBytes());
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> fs.readFileBytes("DATA.TXT"));
+
+        assertEquals("File 'DATA.TXT' exists in user areas 0, 1; read it from one user area", error.getMessage());
+        assertEquals("user 0", new String(fs.readFileBytes(0, "DATA.TXT")));
+        assertEquals("user 1", new String(fs.readFileBytes(1, "DATA.TXT")));
+    }
+
+    @Test
+    public void testTooLongNameIsRejectedBeforeWriting() throws IOException {
+        CpmFileSystem fs = openFs();
+        byte[] before = Files.readAllBytes(imageFile);
+
+        assertThrows(IllegalArgumentException.class, () -> fs.writeFileBytes("ABCDEFGHI.TXT", new byte[10]));
+        assertThrows(IllegalArgumentException.class, () -> fs.writeFileBytes("ABC.TEXT", new byte[10]));
+
+        assertArrayEquals(before, Files.readAllBytes(imageFile));
+    }
 }

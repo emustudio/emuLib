@@ -152,17 +152,28 @@ public class CpmFileSystem {
     }
 
     /**
-     * Reads a file from any user area.
+     * Reads a file from the user area that has it.
      * <p>
-     * Extents with this name are collected from all user areas. If the same name exists in more than one user
-     * area, use {@link #readFileBytes(int, String)}; this method would combine their extents.
+     * Each user area has its own files, so the same name can belong to different files in different user areas.
+     * Their extents cannot be joined, so such a name is rejected; use {@link #readFileBytes(int, String)} then.
      *
      * @param fileName file name; case is ignored
      * @return file content
      * @throws IOException              if the image cannot be read
-     * @throws IllegalArgumentException if the file does not exist
+     * @throws IllegalArgumentException if the file does not exist, or if it exists in more than one user area
      */
     public byte[] readFileBytes(String fileName) throws IOException {
+        List<String> users = listValidFiles()
+                .filter(file -> file.getFileName().equalsIgnoreCase(fileName))
+                .map(file -> file.status & 0xFF)
+                .distinct()
+                .sorted()
+                .map(String::valueOf)
+                .collect(Collectors.toList());
+        if (users.size() > 1) {
+            throw new IllegalArgumentException("File '" + fileName + "' exists in user areas " +
+                    String.join(", ", users) + "; read it from one user area");
+        }
         return readFileBytes(fileName, user -> true);
     }
 
@@ -266,12 +277,12 @@ public class CpmFileSystem {
     }
 
     /**
-     * Reads a file from any user area as text in the platform's default charset.
+     * Reads a file from the user area that has it, as text in the platform's default charset.
      *
      * @param fileName file name; case is ignored
      * @return file content
      * @throws IOException              if the image cannot be read
-     * @throws IllegalArgumentException if the file does not exist
+     * @throws IllegalArgumentException if the file does not exist, or if it exists in more than one user area
      * @see #readFileBytes(String)
      */
     public String readFile(String fileName) throws IOException {
@@ -283,8 +294,9 @@ public class CpmFileSystem {
      *
      * @param fileName file name with up to 8 characters, optionally followed by a dot and up to 3 characters
      * @param content  file content
-     * @throws IOException if a file with the name exists in any user area, if the disk or directory is full, or if
-     *                     the image cannot be written
+     * @throws IOException              if a file with the name exists in any user area, if the disk or directory is
+     *                                  full, or if the image cannot be written
+     * @throws IllegalArgumentException if the name is not valid, see {@link CpmFile#checkFileName(String)}
      * @see #writeUserZeroFile(String, byte[])
      */
     public void writeFileBytes(String fileName, byte[] content) throws IOException {
@@ -296,8 +308,9 @@ public class CpmFileSystem {
      *
      * @param fileName file name with up to 8 characters, optionally followed by a dot and up to 3 characters
      * @param content  file content
-     * @throws IOException if the file exists in user area 0, if the disk or directory is full, or if the image
-     *                     cannot be written
+     * @throws IOException              if the file exists in user area 0, if the disk or directory is full, or if the
+     *                                  image cannot be written
+     * @throws IllegalArgumentException if the name is not valid, see {@link CpmFile#checkFileName(String)}
      */
     public void writeUserZeroFile(String fileName, byte[] content) throws IOException {
         writeFileBytes(fileName, content, fileExists(0, fileName));
@@ -336,11 +349,12 @@ public class CpmFileSystem {
     }
 
     /**
-     * Writes a new file: free directory entries are checked first, then data blocks are written, then the
-     * directory entries that point to them. If the operation fails part way, no directory entry points to the
+     * Writes a new file: the name and free directory entries are checked first, then data blocks are written, then
+     * the directory entries that point to them. If the operation fails part way, no directory entry points to the
      * new blocks, so they stay free.
      */
     private void writeFileBytes(String fileName, byte[] content, boolean exists) throws IOException {
+        CpmFile.checkFileName(fileName);
         if (exists) {
             throw new IOException("File cpm://" + fileName + " already exists. Overwrites are not supported");
         }
@@ -369,8 +383,9 @@ public class CpmFileSystem {
      *
      * @param fileName file name with up to 8 characters, optionally followed by a dot and up to 3 characters
      * @param content  file content
-     * @throws IOException if a file with the name exists in any user area, if the disk or directory is full, or if
-     *                     the image cannot be written
+     * @throws IOException              if a file with the name exists in any user area, if the disk or directory is
+     *                                  full, or if the image cannot be written
+     * @throws IllegalArgumentException if the name is not valid, see {@link CpmFile#checkFileName(String)}
      */
     public void writeFile(String fileName, String content) throws IOException {
         writeFileBytes(fileName, content.getBytes());
@@ -830,7 +845,9 @@ public class CpmFileSystem {
      * Returns free directory entries that can hold a file, label or password, grouped by directory block and by
      * record within the block.
      * <p>
-     * Entry indexes restart at 0 in every record. Entries reserved for timestamps are left out:
+     * Entry indexes restart at 0 in every record. Only the first DRM + 1 entries of the directory are used. The
+     * directory blocks can hold more, but CP/M does not read the rest, so a file there would be invisible and its
+     * blocks would look free. Entries reserved for timestamps are left out as well:
      * <ul>
      *   <li>{@link DateFormat#NATIVE}, {@link DateFormat#NATIVE2}: entry 3 of every record holds the timestamps of
      *   entries 0–2 and must never become a file entry.</li>
@@ -841,14 +858,19 @@ public class CpmFileSystem {
      * @return free entry indexes per directory block and record
      */
     private Stream<I<Stream<I<Stream<Integer>>>>> findFreeDataExtents() {
+        int entriesPerBlock = cpmFormat.recordsPerBlock * ENTRIES_PER_RECORD;
         return readDirectoryBlocks().map(block -> {
+            int firstEntryInBlock = cpmFormat.directoryBlocks.indexOf(block.index) * entriesPerBlock;
             AtomicInteger sectorIndex = new AtomicInteger();
             return new I<>(block.index, block.v
                     .map(this::getEntries)
                     .map(filesInSector -> {
+                        int recordIndex = sectorIndex.getAndIncrement();
+                        int firstEntryInRecord = firstEntryInBlock + recordIndex * ENTRIES_PER_RECORD;
                         AtomicInteger entryIndex = new AtomicInteger();
-                        return new I<>(sectorIndex.getAndIncrement(), filesInSector
+                        return new I<>(recordIndex, filesInSector
                                 .map(f -> new I<>(entryIndex.getAndIncrement(), f))
+                                .filter(f -> firstEntryInRecord + f.index <= cpmFormat.dpb.drm)
                                 .filter(f -> (cpmFormat.dateFormat != NATIVE && cpmFormat.dateFormat != NATIVE2) || ((f.index + 1) % 4 != 0))
                                 .filter(f -> cpmFormat.dateFormat != DATE_STAMPER || (f.index != 0))
                                 .filter(f -> (CpmEntry.getStatus(f.v) & 0xFF) == STATUS_UNUSED)
