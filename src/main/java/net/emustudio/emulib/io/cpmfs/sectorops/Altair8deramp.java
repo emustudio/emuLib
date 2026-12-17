@@ -9,13 +9,63 @@ import java.nio.ByteBuffer;
 import static net.emustudio.emulib.io.cpmfs.CpmFormat.RECORD_SIZE;
 
 /**
- * Altair 8" floppy layout used by the
- * <a href="https://deramp.com/downloads/altair/software/8_inch_floppy/CPM/CPM%203.0/BIOS.ASM">DeRamp CP/M 3 BIOS</a>.
- * Tracks 0–5 use the system header and store records from offset 3.
- * Tracks 6–76 add physical skew and store records from offset 7.
+ * 137-byte sector layout of the
+ * <a href="https://deramp.com/downloads/altair/software/8_inch_floppy/CPM/CPM%203.0/BIOS.ASM">DeRamp CP/M 3 BIOS</a>
+ * for Altair 8" floppies (77 tracks of 32 sectors).
+ * <p>
+ * The BIOS keeps the MITS split into system tracks and data tracks, which differ both in the sector header and in
+ * the order of sectors on the track. Byte offsets start at 0:
+ * <table>
+ *   <caption>DeRamp 8" sector layout</caption>
+ *   <tr>
+ *     <th>Tracks</th>
+ *     <th>Byte 0</th>
+ *     <th>Bytes 1–2</th>
+ *     <th>Checksum</th>
+ *     <th>Record</th>
+ *     <th>Stop byte {@code FFh}</th>
+ *   </tr>
+ *   <tr>
+ *     <td>0–5 (system)</td>
+ *     <td>track | {@code 80h}</td>
+ *     <td>{@code 00h 01h}</td>
+ *     <td>132</td>
+ *     <td>3–130</td>
+ *     <td>131</td>
+ *   </tr>
+ *   <tr>
+ *     <td>6–76 (data)</td>
+ *     <td>track | {@code 80h}</td>
+ *     <td>translated sector, {@code 00h}</td>
+ *     <td>4</td>
+ *     <td>7–134</td>
+ *     <td>135</td>
+ *   </tr>
+ * </table>
+ * The checksum is the low byte of the sum of the 128 record bytes. Bytes 1–2 of system tracks hold {@code 0100h},
+ * which the MITS format defines as the end address of the boot loader. Unlisted bytes are 0.
+ * <p>
+ * On data tracks, the BIOS adds a second skew below the CP/M skew table: the translated sector {@code t} is stored
+ * in slot {@code (t * 17) mod 32}, which is the MITS data-track interleave. On system tracks, which include the
+ * directory, the translated sector is the slot. {@link #physicalSector(int, int)} applies this, and the header of
+ * data tracks stores {@code t}, so this class needs the translated sector in
+ * {@link #toSector(ByteBuffer, Position, int)}.
+ * <p>
+ * The format profile for these images sets EXM to 0 explicitly; see
+ * {@link net.emustudio.emulib.io.cpmfs.DiskParameterBlock}.
+ *
+ * @see <a href="https://retrocmp.de/hardware/altair-8800/altair-floppy.htm">Altair 8" floppy sector format</a>
+ * @see <a href="https://www.emustudio.net/documentation/user/altair8800/88-dcdd#sector-operations-sectorops">
+ * 88-DCDD user documentation, "Sector operations"</a>
  */
 public class Altair8deramp implements SectorOps {
+    /**
+     * Raw sector size of an Altair 8" floppy.
+     */
     public static final int SECTOR_SIZE = 137;
+    /**
+     * Shared instance; the class has no state.
+     */
     public static final SectorOps INSTANCE = new Altair8deramp();
 
     private static final int FIRST_DATA_TRACK = 6;

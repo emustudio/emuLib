@@ -6,96 +6,118 @@ import com.electronwill.nightconfig.core.Config;
 
 import java.util.OptionalInt;
 
-// https://www.idealine.info/sharpmz/succpminfo06.htm#bshblm
+/**
+ * CP/M Disk Parameter Block (DPB), plus the raw track length of the image.
+ * <p>
+ * In CP/M 2.2 and later, the BIOS gives the BDOS one DPB per drive type. The BDOS takes all disk geometry from it:
+ * the size of blocks and extents, the number of blocks and directory entries, which blocks hold the directory, and
+ * how many tracks are reserved for the system. A disk image can therefore only be read with the DPB of the system
+ * that wrote it.
+ * <p>
+ * The BDOS gets some values in two forms, such as BSH and BLM, to avoid computing them on an 8-bit CPU. The
+ * constructor checks the ranges of BSH, BLM and EXM from the CP/M 2.2 Alteration Guide, but not that BSH and BLM
+ * agree; {@link #fromBSH} and {@link #fromBLM} derive one from the other. The fields CKS (directory
+ * check vector size) and, in CP/M 3, PSH/PHM (physical sector size) are not needed to access an image and are not
+ * stored. {@link #driveSpt} is not a DPB field; it gives the number of raw sectors per track in the image.
+ *
+ * @see <a href="http://www.gaby.de/cpm/manuals/archive/cpm22htm/ch6.htm">CP/M 2.2 Alteration Guide, section 6.10
+ * "Disk Parameter Tables"</a>
+ * @see <a href="https://www.seasip.info/Cpm/format22.html">CP/M 2.2 disc format</a>
+ * @see <a href="https://www.idealine.info/sharpmz/succpminfo06.htm#bshblm">Sharp MZ CP/M disk parameters</a>
+ */
 public class DiskParameterBlock {
 
     /**
-     * Number of physical sectors per track.
+     * Raw sectors per track in the image. This is not a CP/M parameter.
+     * <p>
+     * It can be larger than {@link #spt} when CP/M does not use every sector of a track. For example, emuStudio's
+     * {@code cpm1-simh} profile uses 26 of the 32 sectors of an Altair 8" track.
      */
     public final int driveSpt;
 
     /**
-     * No. of Logical (128-byte) Sectors per Logical Track
+     * SPT: 128-byte records per logical track.
      * <p>
-     * This may be used to find the capacity of a disk - but the calculation must allow for the fact that in some
-     * cases a 'Logical Track' is limited to ONE SIDE of a disk, but in other cases it extends over BOTH SIDES of a
-     * disk.
-     * <p>
-     * For example in Xtal's '35-track' CP/M for the MZ-80K a 'Logical Track' is limited to ONE side of the disk;
-     * there are therefore 35 'Logical tracks' on each side of a disk, and 70 'Logical Tracks' on the disk as a whole.
-     * The capacity of a disk is therefore
-     * 128 * 16 * 70 = 143,360 Bytes ( 140K ).
-     * <p>
-     * But in M-T's '35-track' CP/M 2.2 for the MZ-80B a 'Logical Track' extends over BOTH sides of a disk; there are
-     * therefore 35 'Logical Tracks' on the whole of a disk, and the disk capacity is
-     * 128 * 80 * 35 = 358,400 ( 350K ).
+     * A logical track is what the BIOS calls a track. On double-sided disks it can cover one side or both sides of
+     * a cylinder, depending on the BIOS.
      */
     public final int spt;
 
     /**
-     * Block Shift - Block Size is given by 128 * 2^(BSH)
-     * Either one of BSH / BLM parameters may be used to calculate the CP/M block size
+     * BSH: block shift. The block size is {@code 128 << BSH} bytes; valid values are 3 (1 KiB) to 7 (16 KiB).
      */
     public final int bsh;
 
     /**
-     * Block Mask - Block Size is given by 128 * (BLM +1)
-     * Either one of BSH / BLM parameters may be used to calculate the CP/M block size
+     * BLM: block mask, {@code 2^BSH - 1}. A block holds {@code BLM + 1} records.
      */
     public final int blm;
 
     /**
-     * Extent Mask
+     * EXM: extent mask. One directory entry describes {@code EXM + 1} logical extents of 16 KiB each.
      * <p>
-     * Large CP/M files are divided into EXTENTS of 16K. In early versions of CP/M 'Logical and 'Physical' Extents
-     * were both 16K; but in CP/M 2.2 and later a 'Logical' extent is 16K but a 'Physical' extent can be 16K, 32K, 64K,
-     * 128K or 256K, and this is indicated by setting EXM to either 0, 1, 3, 7, or 15 ( i.e. EXM is set to 1 less than
-     * the number of 'Logical' extents in a 'Physical' extent ).
-     * <p>
-     * It is used for computing total number of records: (EX & exm) * 128 + RC
-     * Also, extent number = ((32*S2)+EX) / (exm + 1)
+     * CP/M 1.4 had one 16 KiB extent per entry. CP/M 2.2 kept the 16 KiB logical extent, so that programs using
+     * the FCB extent number still work, but lets one directory entry cover up to 16 of them. The entry's EX field
+     * then holds the number of the last logical extent it covers:
+     * <ul>
+     *   <li>records in an entry: {@code (EX & EXM) * 128 + RC}</li>
+     *   <li>index of the entry within the file: {@code (32 * S2 + EX) / (EXM + 1)}</li>
+     * </ul>
+     * By default EXM is the largest value allowed for the block size and DSM: {@code 2^(BSH - 3) - 1} if DSM is
+     * at most 255, otherwise {@code 2^(BSH - 4) - 1}. A smaller value is valid as long as it has the form
+     * {@code 2^n - 1}; the entry then uses only some of its block pointers. A BIOS can choose that, so the catalog
+     * can override EXM. DeRamp CP/M 3 images, for example, use EXM 0 with 2 KiB blocks.
      */
     public final byte exm;
 
     /**
-     * Highest Block Number
-     * This indicates the HIGHEST PERMISSIBLE BLOCK NUMBER; numbering starts at 0, so the TOTAL NUMBER OF BLOCKS is
-     * 1 more than the value shown.
+     * DSM: highest block number. The data area has {@code DSM + 1} blocks, including the directory blocks.
+     * If DSM is above 255, block pointers in directory entries take two bytes.
      */
     public final int dsm;
 
     /**
-     * Highest Directory Entry Number
-     * This indicates the HIGHEST PERMISSIBLE DIRECTORY NUMBER; numbering starts at 0 so the
-     * MAXIMUM NUMBER OF DIRECTORY ENTRIES is 1 more than the value shown.
+     * DRM: highest directory entry number. The directory has {@code DRM + 1} entries of 32 bytes.
      */
     public final int drm;
 
     /**
-     * AL0 - AL1	16-bit Directory Allocation Pattern
+     * AL0: high byte of the directory allocation bitmap.
      * <p>
-     * These parameters, taken BITWISE, indicate which of the first 16 CP/M blocks ( numbered 00 - 15 ) are allocated
-     * to the Directory. For example:-
-     * <p>
-     * $80 00 = 10000000 00000000 i.e. the Directory is allocated BLOCK 00 only
-     * $C0 00= 11000000 00000000 i.e. the Directory is allocated BLOCKS 00 & 01
-     * <p>
-     * al0              al1
-     * b7b6b5b4b3b2b1b0 b7b6b5b4b3b2b1b0
-     * 1 1 1 1 0 0 0 0  0 0 0 0 0 0 0 0
+     * AL0 and AL1 form a 16-bit bitmap. Bit 7 of AL0 is block 0 and bit 0 of AL1 is block 15. Each set bit reserves
+     * a block for the directory, so the directory can use only blocks 0–15. For example, {@code C0h 00h} reserves
+     * blocks 0 and 1.
      */
     public final int al0;
+
+    /**
+     * AL1: low byte of the directory allocation bitmap; see {@link #al0}.
+     */
     public final int al1;
 
     /**
-     * No. of reserved tracks
-     * This shows the location of CP/M BLOCK 00 and also, by implication, how many tracks are reserved for
-     * bootstrap & system files. Thus, '5' on the MZ-80K shows that Block 00 is at the start of track 5, and
-     * Tracks 0 - 4 are used for bootstrap & system files; whereas '1' on the MZ-80B shows that Block 00 is at the
-     * start of Track 1, and Track 0 is used for bootstrap & system files.
+     * OFS: number of reserved tracks before block 0.
+     * <p>
+     * Reserved tracks usually hold the boot loader and the CP/M system (CCP, BDOS and BIOS), which is loaded from
+     * there at cold and warm boot.
      */
     public final int ofs;
 
+    /**
+     * Creates a DPB with the largest EXM allowed for the block size and DSM.
+     *
+     * @param driveSpt raw sectors per track in the image
+     * @param spt      records per logical track
+     * @param bsh      block shift, 3–7
+     * @param blm      block mask, 7–127; expected to be {@code 2^BSH - 1}
+     * @param dsm      highest block number
+     * @param drm      highest directory entry number
+     * @param al0      directory allocation bitmap, high byte
+     * @param al1      directory allocation bitmap, low byte
+     * @param ofs      reserved tracks
+     * @throws IllegalArgumentException if BSH or BLM is out of range, or if BSH is 3 (1 KiB blocks) and DSM is above
+     *                                  255, which CP/M does not support
+     */
     public DiskParameterBlock(int driveSpt, int spt, int bsh, int blm, int dsm, int drm, int al0, int al1, int ofs) {
         this(driveSpt, spt, bsh, blm, dsm, drm, al0, al1, ofs, OptionalInt.empty());
     }
@@ -131,12 +153,40 @@ public class DiskParameterBlock {
         this.ofs = ofs;
     }
 
+    /**
+     * Creates a DPB from BSH. BLM is derived as {@code 2^BSH - 1}.
+     *
+     * @param driveSpt raw sectors per track in the image
+     * @param spt      records per logical track
+     * @param bsh      block shift, 3–7
+     * @param dsm      highest block number
+     * @param drm      highest directory entry number
+     * @param al0      directory allocation bitmap, high byte
+     * @param al1      directory allocation bitmap, low byte
+     * @param ofs      reserved tracks
+     * @return disk parameter block
+     * @throws IllegalArgumentException if the values break CP/M limits
+     */
     public static DiskParameterBlock fromBSH(int driveSpt, int spt, int bsh, int dsm, int drm, int al0, int al1, int ofs) {
         return new DiskParameterBlock(
                 driveSpt, spt, bsh, (1 << bsh) - 1, dsm, drm, al0, al1, ofs
         );
     }
 
+    /**
+     * Creates a DPB from BLM. BSH is derived as {@code log2(BLM + 1)}.
+     *
+     * @param driveSpt raw sectors per track in the image
+     * @param spt      records per logical track
+     * @param blm      block mask, {@code 2^n - 1} from 7 to 127
+     * @param dsm      highest block number
+     * @param drm      highest directory entry number
+     * @param al0      directory allocation bitmap, high byte
+     * @param al1      directory allocation bitmap, low byte
+     * @param ofs      reserved tracks
+     * @return disk parameter block
+     * @throws IllegalArgumentException if the values break CP/M limits
+     */
     public static DiskParameterBlock fromBLM(int driveSpt, int spt, int blm, int dsm, int drm, int al0, int al1, int ofs) {
         return new DiskParameterBlock(
                 driveSpt, spt, blockShift(blm), blm, dsm, drm, al0, al1, ofs
@@ -147,6 +197,8 @@ public class DiskParameterBlock {
         return (int) (Math.log(blm + 1) / Math.log(2));
     }
 
+    // Reads [format.dpb]. Either bsh or blm is required; exm is optional. Package-private to keep night-config
+    // out of the public API.
     static DiskParameterBlock fromConfig(Config config) {
         int driveSpt = config.get("driveSpt");
         int spt = config.get("spt");

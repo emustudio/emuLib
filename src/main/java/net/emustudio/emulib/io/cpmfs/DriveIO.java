@@ -17,17 +17,50 @@ import static java.nio.file.StandardOpenOption.WRITE;
 import static net.emustudio.emulib.io.cpmfs.CpmFileSystem.STATUS_UNUSED;
 
 /**
- * Drive raw I/O
+ * Reads and writes CP/M records and blocks in a disk image file.
  * <p>
- * Performs raw disk operations
+ * CP/M reads and writes 128-byte records ({@link CpmFormat#RECORD_SIZE}) grouped into allocation blocks. A disk
+ * image stores raw sectors instead. A raw sector can be larger than a record and can carry controller-specific
+ * headers, checksums and stop bytes. This class finds the byte offset of a {@link Position} using
+ * {@link CpmFormat#positionToOffset(Position)}, and converts between records and raw sectors using the format's
+ * {@link SectorOps}. It does not interpret the directory; {@link CpmFileSystem} does.
+ * <p>
+ * An instance works in one of two modes:
+ * <ul>
+ *   <li><b>Direct</b> ({@link #DriveIO(Path, CpmFormat, OpenOption...)}): every write goes straight to the file,
+ *   and {@link #close()} closes the file. Use it for an image that no emulated drive has mounted.</li>
+ *   <li><b>Staged</b> ({@link #forMountedImage(CpmFormat, FileChannel)}): writes stay in memory until
+ *   {@link #commit()}. A host-side change, such as saving a file, writes data blocks first and directory entries
+ *   after them. Staging lets that change reach an image used by the emulated computer completely or not at all.</li>
+ * </ul>
+ * <p>
+ * Reads do not verify checksums, stop bytes or other sector headers, so images with damaged or non-standard
+ * headers can still be read.
  */
 public class DriveIO implements AutoCloseable {
+    /**
+     * CP/M format of the image.
+     */
     public final CpmFormat cpmFormat;
+
+    /**
+     * Sector layout of the image; the same as {@code cpmFormat.sectorOps}.
+     */
     public final SectorOps sectorOps;
 
     private final FileChannel channel;
+    // Staged raw sectors by byte offset in the image; null in direct mode.
     private final Map<Long, ByteBuffer> pendingWrites;
 
+    /**
+     * Opens a disk image in direct mode.
+     *
+     * @param imageFile   disk image file
+     * @param cpmFormat   CP/M format of the image
+     * @param openOptions options passed to {@link FileChannel#open(Path, OpenOption...)}; without
+     *                    {@link java.nio.file.StandardOpenOption#WRITE WRITE}, the image is read-only
+     * @throws IOException if the file cannot be opened
+     */
     public DriveIO(Path imageFile, CpmFormat cpmFormat, OpenOption... openOptions) throws IOException {
         this(Objects.requireNonNull(cpmFormat, "CP/M format is required"), FileChannel.open(Objects.requireNonNull(imageFile, "Image file is not set"), openOptions), null);
     }
@@ -40,17 +73,36 @@ public class DriveIO implements AutoCloseable {
     }
 
     /**
-     * Stages writes against the channel owned and locked by the mounted drive.
+     * Creates a staged instance over a channel opened by a mounted drive.
+     * <p>
+     * Writes stay in memory until {@link #commit()}. Reads return staged sectors first, so later steps of one
+     * operation see the writes of earlier steps. If the operation fails before {@code commit()}, the image is not
+     * changed. {@link #close()} does not close the channel, because the drive that opened and locked it still uses
+     * it.
+     *
+     * @param format  CP/M format of the image
+     * @param channel open channel to the image; it must stay open until {@link #commit()} returns
+     * @return staged drive I/O
      */
     public static DriveIO forMountedImage(CpmFormat format, FileChannel channel) {
         return new DriveIO(format, channel, new LinkedHashMap<>());
     }
 
     /**
-     * Formats disk (creates new disk image file).
+     * Creates a new disk image file with an empty CP/M directory.
+     * <p>
+     * First, the whole image is filled with {@code E5h}, which is the status byte of an unused directory entry
+     * ({@link CpmFileSystem#STATUS_UNUSED}). This leaves the directory empty. Then every record of the data area,
+     * from block 0 to block DSM, is written again through the format's {@link SectorOps}. Some BIOSes verify sector
+     * headers, stop bytes and checksums on every read, including reads of an empty directory, and would reject a raw
+     * {@code E5h} sector. The reserved (system) tracks keep the plain {@code E5h} fill, so the image cannot boot.
+     * <p>
+     * The file must not exist. If formatting fails, the partially written file is deleted.
      *
-     * @param imageFile disk image file name
-     * @param cpmFormat CP/M format
+     * @param imageFile disk image file to create
+     * @param cpmFormat CP/M format with the geometry and sector layout
+     * @throws java.nio.file.FileAlreadyExistsException if the file already exists
+     * @throws IOException                              if the file cannot be written
      */
     public static void format(Path imageFile, CpmFormat cpmFormat) throws IOException {
         long fileSize = cpmFormat.imageSize();
@@ -85,14 +137,15 @@ public class DriveIO implements AutoCloseable {
     }
 
     /**
-     * Reads a CP/M "record".
+     * Reads one CP/M record.
      * <p>
-     * It is a raw sector stripped from prefix & suffix.
-     * It does not check validity.
+     * Reads the raw sector at the position and extracts the record using
+     * {@link SectorOps#toRecord(ByteBuffer, Position)}. In staged mode, a staged sector is read instead of the file.
+     * Checksums and headers are not verified.
      *
-     * @param position logical position
+     * @param position track and logical sector of the record
      * @return record data
-     * @throws IOException on reading error
+     * @throws IOException if the sector cannot be read, for example because the image ends before it
      */
     public ByteBuffer readRecord(Position position) throws IOException {
         long offset = cpmFormat.positionToOffset(position);
@@ -102,12 +155,19 @@ public class DriveIO implements AutoCloseable {
     }
 
     /**
-     * Writes a CP/M "record"
+     * Writes one CP/M record.
+     * <p>
+     * The record is encoded into a raw sector using {@link SectorOps#toSector(ByteBuffer, Position, int)}. The
+     * encoder also receives the translated sector number from the format's skew table, because some layouts store
+     * it in the sector header.
+     * <p>
+     * In staged mode, a record equal to the current record at the position is not written. Encoding rebuilds the
+     * whole sector header, so rewriting an unchanged record could replace header bytes written by the guest BIOS.
+     * Skipping it also keeps {@link #commit()} limited to sectors that really change.
      *
-     * @param position logical position
-     * @param data     record data
-     * @throws IOException              on writing error
-     * @throws IllegalArgumentException if sector data does not have expected size (sector size)
+     * @param position track and logical sector of the record
+     * @param data     record data, up to {@link CpmFormat#RECORD_SIZE} bytes
+     * @throws IOException if the sector cannot be written
      */
     public void writeRecord(Position position, ByteBuffer data) throws IOException {
         long offset = cpmFormat.positionToOffset(position);
@@ -123,11 +183,14 @@ public class DriveIO implements AutoCloseable {
     }
 
     /**
-     * Reads a block
+     * Reads all records of an allocation block.
+     * <p>
+     * CP/M places a block on consecutive logical sectors, continuing on the next track when a track ends. The skew
+     * applies to each record separately, so the records of one block are usually not adjacent in the image.
      *
-     * @param blockNumber block number
-     * @return list of records in a block
-     * @throws IOException on reading error
+     * @param blockNumber block number, from 0 to DSM
+     * @return the block's records, in order
+     * @throws IOException if a sector cannot be read
      */
     public List<ByteBuffer> readBlock(int blockNumber) throws IOException {
         Position position = cpmFormat.blockToPosition(blockNumber);
@@ -140,11 +203,15 @@ public class DriveIO implements AutoCloseable {
     }
 
     /**
-     * Writes a block
+     * Writes records to an allocation block, starting with its first record.
+     * <p>
+     * A file's last block can be partly used, so fewer records than {@link CpmFormat#recordsPerBlock} may be
+     * given. The remaining records of the block are not changed.
      *
-     * @param blockNumber block number
-     * @param records     list of records
-     * @throws IOException on writing error
+     * @param blockNumber block number, from 0 to DSM
+     * @param records     records to write, in order
+     * @throws IOException              if a sector cannot be written
+     * @throws IllegalArgumentException if there are more records than fit into a block
      */
     public void writeBlock(int blockNumber, List<ByteBuffer> records) throws IOException {
         if (records.size() > cpmFormat.recordsPerBlock) {
@@ -159,7 +226,14 @@ public class DriveIO implements AutoCloseable {
     }
 
     /**
-     * Persists the staged sectors and restores their original contents if the write fails.
+     * Writes staged sectors to the image and forces them to the storage device.
+     * <p>
+     * The current content of every staged sector is saved first. If a write fails, the saved content is written
+     * back and the file is truncated to its original size, so the image does not keep a half-written change. If
+     * this rollback also fails, the thrown exception says the image could not be rolled back. Does nothing in
+     * direct mode.
+     *
+     * @throws IOException if the staged sectors cannot be written
      */
     public void commit() throws IOException {
         if (pendingWrites == null || pendingWrites.isEmpty()) return;
@@ -207,6 +281,14 @@ public class DriveIO implements AutoCloseable {
         }
     }
 
+    /**
+     * Closes the image file in direct mode.
+     * <p>
+     * In staged mode, the channel belongs to the mounted drive and stays open. Writes that were not committed are
+     * dropped.
+     *
+     * @throws IOException if the file cannot be closed
+     */
     @Override
     public void close() throws IOException {
         if (pendingWrites == null) channel.close();

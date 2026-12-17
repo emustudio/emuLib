@@ -10,60 +10,54 @@ import java.nio.ByteBuffer;
 import static net.emustudio.emulib.io.cpmfs.CpmFormat.RECORD_SIZE;
 
 /**
- * MITS 88-DCDD sector ops.
+ * 137-byte Altair 8" floppy sector layout of the CP/M images for the SIMH AltairZ80 simulator, such as Peter Schorn's
+ * {@code altcpm.dsk}.
  * <p>
- * Sector has 137 bytes, and the record (128 bytes) was placed inside, possibly with some offset.
- * The rest of bytes (prefix and suffix of the record) had often a special meaning. However all this
- * prefixing/postfixing was performed in software; it depends on specific CP/M implementation.
+ * The Altair 88-DCDD controller transfers every byte of a 137-byte hard-sectored sector to software, so each CP/M
+ * BIOS for the Altair chose its own sector layout. These images use one layout on all tracks (byte offsets start at
+ * 0):
+ * <table>
+ *   <caption>SIMH Altair CP/M sector layout</caption>
+ *   <tr><th>Byte</th><th>Content</th></tr>
+ *   <tr><td>0</td><td>track number | {@code 80h}</td></tr>
+ *   <tr><td>1</td><td>{@code (logical sector * 17) mod 32}</td></tr>
+ *   <tr><td>2</td><td>0</td></tr>
+ *   <tr><td>3–130</td><td>record</td></tr>
+ *   <tr><td>131</td><td>stop byte {@code FFh}</td></tr>
+ *   <tr><td>132</td><td>checksum: low byte of the sum of the 128 record bytes</td></tr>
+ *   <tr><td>133–136</td><td>0</td></tr>
+ * </table>
+ * Byte 1 repeats the MITS data-track interleave of 17. With skew factor 17, as in emuStudio's {@code cpm2-simh}
+ * profile, it equals the slot of the sector in the track.
  * <p>
- * <p>
- * <p>
- * Tracks 0-5 are formatted as "System Tracks" (regardless of how they are actually used). Sectors on these tracks are
- * formatted as follows:
- * <p>
- * Byte    Value
- * 0      Track number + 80h
- * 1-2     Sixteen bit address in memory of the end of the bootloader (0x100). This same value is set in all
- * sectors of tracks 0‐5.
- * 3-130    Data (128 bytes)
- * 131     0FFh (Stop Byte)
- * 132     Checksum of 3-130 (sum of the 128 byte payload)
- * 133-136  Not used
- * <p>
- * Tracks 6-76 (except track 70) are "Data Tracks." Sectors on these tracks are formatted as follows:
- * <p>
- * Byte    Value
- * 0      Track number + 80h
- * 1      Skewed sector = (Sector number * 17) MOD 32
- * 2      File number in directory (or not used)
- * 3      Data byte count (or not used)
- * 4      Checksum of 2-3 & 5-134
- * 5-6     Pointer to next data group (or not used)
- * 7-134    Data (128 bytes)
- * 135     0FFh (Stop Byte)
- * 136     00h (Stop byte)
- * <p>
- * Track 70 is the Altair Basic/DOS directory track. It is formatted the same as the Data Tracks, except that each Data
- * field is divided into 8 16-byte directory entries. The last 5 of these 16 bytes are written as 0 by most versions of Altair
- * Basic and DOS, but are used as a password by Multiuser Basic, where five 0's means "no password". Unfortunately, single-
- * user Basic does not always clear these bytes. If these bytes are not all 0 For a given directory entry, then multiuser
- * Basic will not be able to access the file. /P fixes this. The first directory entry that has FFh as its first byte is the
- * end-of-directory marker. (This FFh is called "the directory stopper byte.")
+ * The layout differs from the one used by MITS Disk BASIC and Altair DOS. There, only tracks 0–5 store the data at
+ * offset 3; tracks 6–76 store it at offset 7, with the checksum at offset 4. {@link Altair8deramp} implements that
+ * split for DeRamp CP/M 3 images.
+ *
+ * @see <a href="https://schorn.ch/altair_4.php">Peter Schorn: Altair operating systems for SIMH (CP/M 2.2 package)</a>
+ * @see <a href="https://github.com/open-simh/simh/blob/master/AltairZ80/altairz80_dsk.c">SIMH AltairZ80 disk
+ * controller</a>
+ * @see <a href="https://retrocmp.de/hardware/altair-8800/altair-floppy.htm">Altair 8" floppy sector format</a>
  */
 @NotThreadSafe
 public class Altair8mits implements SectorOps {
+    /**
+     * Raw sector size of an Altair 8" floppy.
+     */
     public static final int SECTOR_SIZE = 137;
+    /**
+     * Shared instance.
+     */
     public static final SectorOps INSTANCE = new Altair8mits();
 
     @Override
     public ByteBuffer toSector(ByteBuffer record, Position position) {
-        // https://retrocmp.de/hardware/altair-8800/altair-floppy.htm
         record.limit(RECORD_SIZE);
         record.position(0);
 
         ByteBuffer sector = ByteBuffer.allocate(SECTOR_SIZE); // sector length >= RECORD_SIZE
         sector.put((byte) (position.track | 0x80)); // Track Number, with MSB set (the sync bit)
-        sector.put((byte) ((position.sector * 17) % 32)); // sector number; or used/unused size...?
+        sector.put((byte) ((position.sector * 17) % 32)); // MITS interleave of the logical sector
         sector.put((byte) 0);
         sector.put(record);
 

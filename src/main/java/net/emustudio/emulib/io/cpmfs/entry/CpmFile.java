@@ -8,78 +8,146 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * CP/M file entry.
+ * A file directory entry, also called an extent.
  * <p>
- * Valid for all versions of CP/M.
+ * A file entry has 32 bytes ({@link #ENTRY_SIZE}). The layout is the same in CP/M 1.4, 2.2 and 3 and in the
+ * third-party BDOS replacements (P2DOS, Z80DOS, ZSDOS), so one class reads all of them:
+ * <pre>
+ * St F0 F1 F2 F3 F4 F5 F6 F7 E0 E1 E2 Xl Bc Xh Rc
+ * Al Al Al Al Al Al Al Al Al Al Al Al Al Al Al Al
+ * </pre>
+ * <ul>
+ *   <li>St – status, which is the user number ({@link #status}).</li>
+ *   <li>F0–F7, E0–E2 – file name and extension in 7-bit ASCII, padded with spaces. Bit 7 of each byte is an
+ *   attribute ({@link #flags}).</li>
+ *   <li>Xl (EX) and Xh (S2) – low 5 bits and high 6 bits of the extent number ({@link #ex}, {@link #s2}).</li>
+ *   <li>Bc (S1) – bytes used in the last record ({@link #bc}).</li>
+ *   <li>Rc – records used in the last logical extent of this entry ({@link #rc}).</li>
+ *   <li>Al – 16 bytes of block pointers ({@link #al}): 16 one-byte pointers, or 8 two-byte pointers (low byte
+ *   first) when the disk has more than 256 blocks.</li>
+ * </ul>
+ * The names follow cpm(5). The seasip pages call the same bytes UU, F1–F8, T1–T3, EX, S1, S2, RC and AL.
  *
- * <p>
- * It tries to unify all CP/M versions used in all systems.
- * <p>
- * Flags:
- * F0: requires set wheel byte (Backgrounder II)
- * F1: public file (P2DOS, ZSDOS), forground-only command (Backgrounder II)
- * F2: date stamp (ZSDOS), background-only commands (Backgrounder II)
- * F7: wheel protect (ZSDOS)
- * E0: read-only
- * E1: system file
- * E2: archived
+ * <h2>Extents</h2>
+ * A logical extent is 16 KB (128 records), the amount a CP/M 1.4 entry could address. Larger blocks let one entry
+ * address more, so an entry holds up to {@code EXM + 1} logical extents, where EXM is the extent mask from the
+ * {@link net.emustudio.emulib.io.cpmfs.DiskParameterBlock DPB}. A file larger than one entry gets more entries.
+ * EX and S2 hold the number of the <em>last</em> logical extent in the entry, so:
+ * <ul>
+ *   <li>{@link #extentNumber} {@code = 32 * S2 + EX} orders the entries of a file;</li>
+ *   <li>{@link #entryNumber} {@code = (32 * S2 + EX) / (EXM + 1)} is the index of the entry within the file;</li>
+ *   <li>{@link #numberOfRecords} {@code = (EX & EXM) * 128 + RC} is the number of records in the entry, because
+ *   the low EXM bits of EX count the full logical extents before the last one.</li>
+ * </ul>
  *
- * @see <a href="https://www.seasip.info/Cpm/format22.html">CP/M directory format</a>
+ * <h2>Attributes</h2>
+ * The meaning of the attribute bits depends on the system. This class keeps the ones listed in cpm(5); bit 7 of
+ * the other name bytes is dropped when the entry is read:
+ * <ul>
+ *   <li>F0 – wheel byte required (BackGrounder ii), {@link #FLAG_WHEEL_REQUIRED}</li>
+ *   <li>F1 – public file (P2DOS, ZSDOS) or foreground-only command (BackGrounder ii), {@link #FLAG_PUBLIC_FILE}</li>
+ *   <li>F2 – date stamp (ZSDOS) or background-only command (BackGrounder ii), {@link #FLAG_DATE_STAMP}</li>
+ *   <li>F7 – wheel protect (ZSDOS), {@link #FLAG_WHEEL_PROTECT}</li>
+ *   <li>E0 – read-only, {@link #FLAG_READ_ONLY}</li>
+ *   <li>E1 – system file, hidden from {@code DIR}, {@link #FLAG_INVISIBLE}</li>
+ *   <li>E2 – archived (CP/M 3), {@link #FLAG_ARCHIVED}</li>
+ * </ul>
+ * Each constant is the index of the name byte that carries the attribute, and also the bit number in
+ * {@link #flags}.
+ *
+ * @see <a href="https://manpages.debian.org/testing/cpmtools/cpm.5.en.html">cpm(5) – CP/M disk and file system
+ * format</a>
+ * @see <a href="https://www.seasip.info/Cpm/format22.html">CP/M 2.2 disc formats (seasip.info)</a>
+ * @see <a href="https://www.seasip.info/Cpm/format31.html">CP/M 3.1 disc formats (seasip.info)</a>
  */
 @Immutable
 public class CpmFile implements CpmEntry {
-    public static final int FLAG_WHEEL_REQUIRED = 0; // Backgrounder II
-    public static final int FLAG_PUBLIC_FILE = 1; // public_file=P2DOS,ZSDOS; foreground-only commands=Backgrounder II
-    public static final int FLAG_DATE_STAMP = 2; // date_stamp=ZSDOS; background-only commands=Backgrounder II
-    public static final int FLAG_WHEEL_PROTECT = 7; // ZSDOS
+    /** F0: the wheel byte must be set to run the file (BackGrounder ii). */
+    public static final int FLAG_WHEEL_REQUIRED = 0;
+    /** F1: public file, visible in all user areas (P2DOS, ZSDOS); foreground-only command (BackGrounder ii). */
+    public static final int FLAG_PUBLIC_FILE = 1;
+    /** F2: date stamp (ZSDOS); background-only command (BackGrounder ii). */
+    public static final int FLAG_DATE_STAMP = 2;
+    /** F7: wheel protect (ZSDOS). */
+    public static final int FLAG_WHEEL_PROTECT = 7;
+    /** E0 (T1'): read-only file. */
     public static final int FLAG_READ_ONLY = 8;
+    /** E1 (T2'): system file, not shown by {@code DIR}. */
     public static final int FLAG_INVISIBLE = 9;
+    /** E2 (T3'): archived, i.e. the file was backed up (CP/M 3). */
     public static final int FLAG_ARCHIVED = 10;
 
+    /** Size of a directory entry in bytes; a 128-byte record holds 4 entries. */
     public final static int ENTRY_SIZE = 32;
+    /** Number of Al bytes in an entry. */
     public final static int RAW_BLOCK_POINTERS_COUNT = 16;
+    // Characters that cpm(5) does not allow in file names
     private final static String INVALID_CHARS_REGEX = "[<>.,;:=?*\\[\\]]";
 
-    // According to: http://www.sydneysmith.com/wordpress/2261/what-is-in-a-cp-m-file-control-block/
-    // Extent is always 16K (well, "ex" must make it so)
-    // for blockSize=2K and blockPointerIsWord=false, "ex" is either:
-    //  1. sequential (00, 01, 02, ...), but contains just 8 values and rest are 0
-    //  2. use lowest bit to signify another 1K, so "ex" = xxxxxxxy where xxxxxxx is sequential "ex" and y signifies
-    //     1K, so in disk 1 block pointer would refer to 2K, but extent would "appear" still as 16K since the effect
-    //     of this xxxxxxxy schema is skipping numbers (like making gaps).
-    //
-    // For blockSize=2K and blockPointerIsWord=true, it is nicer:
-    //  - "ex" is sequential
-    //  - 1 block pointer has 2 bytes, so there are 8 values pointing to 2K, thus 16K as expected
+    // Disabled alternative for numberOfRecords, from
+    // http://www.sydneysmith.com/wordpress/2261/what-is-in-a-cp-m-file-control-block/
+    // With 2 KB blocks and one-byte pointers, 16 pointers address 32 KB, but a logical extent is 16 KB. A format
+    // can then either use only 8 pointers per entry (EXM = 0, EX counts 0, 1, 2, ...), or use all 16 pointers
+    // (EXM = 1) and let the lowest bit of EX tell whether the second logical extent is used. The standard formula
+    // (EX & EXM) * 128 + RC handles both cases, so this switch stays off.
     private final static boolean USE_EX_LSB = false;
 
+    /**
+     * Status byte: the user number, 0–15 (0–31 on some systems), or {@code E5h} for a deleted entry.
+     */
     public final byte status;
 
+    /**
+     * File name without the extension, at most 8 characters. Upper case if created by
+     * {@link #CpmFile(byte, String, int, int, byte, byte, byte, List)}; as stored, including the space padding,
+     * if read by {@link #fromEntry(ByteBuffer, byte)}.
+     */
     public final String fileName;
+    /** File extension, at most 3 characters; see {@link #fileName} for case and padding. */
     public final String fileExt;
+    /** Attributes. Bit {@code n} is bit 7 of name byte {@code n}; see the {@code FLAG_*} constants. */
     public final int flags;
 
-    public final byte ex; // 0-4 bits
-    public final byte s2; // 0-5 bits
-    public final int entryNumber; // ((32*S2)+EX) / (exm+1)  ; the same as (s2 << 5 | ex) / (exm+1)
-    public final int extentNumber; // (32*S2)+EX)
+    /** EX (Xl): the low 5 bits of {@link #extentNumber}. */
+    public final byte ex;
+    /** S2 (Xh): the high 6 bits of {@link #extentNumber}. */
+    public final byte s2;
+    /**
+     * Index of this entry within the file, {@code (32 * S2 + EX) / (EXM + 1)}. The first entry of a file has
+     * number 0.
+     */
+    public final int entryNumber;
+    /** Number of the last logical (16 KB) extent stored in this entry, {@code 32 * S2 + EX}. */
+    public final int extentNumber;
 
-    public final byte rc; // the number of 128 byte records of the last used logical extent.
-    public final byte bc; // the number of bytes in the last used record
-    public final int numberOfRecords; // number of records used in this extent (EX & exm) * 128 + RC
-    public final List<Byte> al; // allocation
+    /** Rc: the number of 128-byte records in the last logical extent of this entry. */
+    public final byte rc;
+    /**
+     * Bc: the number of bytes used in the last record. 0 means all 128 bytes, because CP/M 2.2 has no byte count
+     * and leaves the field 0. The ISX format stores the number of unused bytes instead (see
+     * {@link net.emustudio.emulib.io.cpmfs.CpmFormat#bcInterpretsAsUnused}).
+     */
+    public final byte bc;
+    /** Number of records in this entry, {@code (EX & EXM) * 128 + RC}. */
+    public final int numberOfRecords;
+    /** The 16 raw Al bytes. Whether they hold one-byte or two-byte block pointers depends on the format. */
+    public final List<Byte> al;
 
     /**
-     * Constructs a CP/M file using raw extent number
+     * Creates an entry to be written to the directory.
+     * <p>
+     * The name is converted to upper case, because the CP/M command processor converts typed names to upper case
+     * and could not reach a file with a lower-case name.
      *
-     * @param status       user number of file status
-     * @param fileName     file name
-     * @param flags        flags
-     * @param extentNumber raw extent number - i.e. raw entry index across all directory blocks
-     * @param exm          extent mask
-     * @param bc           bytes count in this extent
-     * @param rc           records count in this extent
-     * @param al           extents
+     * @param status       status byte, normally the user number
+     * @param fileName     file name with an optional extension, such as {@code FILE.COM}
+     * @param flags        attributes, see the {@code FLAG_*} constants
+     * @param extentNumber number of the last logical extent in this entry, {@code 32 * S2 + EX}
+     * @param exm          extent mask (EXM) of the disk
+     * @param bc           bytes used in the last record (Bc)
+     * @param rc           records in the last logical extent (Rc)
+     * @param al           the 16 raw Al bytes
+     * @throws IllegalArgumentException if the name is one of the characters that cpm(5) forbids
      */
     public CpmFile(byte status, String fileName, int flags, int extentNumber, byte exm, byte bc, byte rc, List<Byte> al) {
         if (fileName.matches(INVALID_CHARS_REGEX)) {
@@ -124,10 +192,19 @@ public class CpmFile implements CpmEntry {
 
         this.bc = bc;
         this.rc = rc;
-        // if ex goes: 01 03 05 06  (odd, odd.. even)
         this.numberOfRecords = USE_EX_LSB ? (((ex & 1) << 8) + (rc & 0xFF)) : ((ex & exm) * 128 + (rc & 0xFF));
     }
 
+    /**
+     * Parses a file entry.
+     * <p>
+     * Bit 7 of the name bytes is moved to {@link #flags}. Only bits 0–4 of EX and bits 0–5 of S2 are kept, because
+     * cpm(5) defines the rest as 0.
+     *
+     * @param entry 32 bytes of a directory entry, read from the current position
+     * @param exm   extent mask (EXM) of the disk, needed for {@link #entryNumber} and {@link #numberOfRecords}
+     * @return the entry
+     */
     public static CpmFile fromEntry(ByteBuffer entry, byte exm) {
         byte status = entry.get();
 
@@ -165,11 +242,22 @@ public class CpmFile implements CpmEntry {
         return new CpmFile(status, fileName, fileExt, flags, ex, s2, exm, bc, rc, extents);
     }
 
+    /**
+     * Column header for {@link #toLongString()}.
+     *
+     * @return two lines: column names and a separator
+     */
     public static String getLongHeader() {
         return "St |File name    |Flags   |Ex |S2 |Rc |Bc |Al\n" +
                 "---------------------------------------------";
     }
 
+    /**
+     * Returns the file name in the {@code NAME.EXT} form, without padding. The dot is left out if there is no
+     * extension.
+     *
+     * @return the file name
+     */
     public String getFileName() {
         String result = fileName.trim();
 
@@ -180,10 +268,21 @@ public class CpmFile implements CpmEntry {
         return result;
     }
 
+    /**
+     * Encodes this entry.
+     *
+     * @return 32 bytes, positioned at 0
+     */
     public ByteBuffer toEntry() {
         return toEntry(status);
     }
 
+    /**
+     * Encodes this entry with another status. Writing {@code E5h} deletes the entry, as the CP/M BDOS does.
+     *
+     * @param newStatus status byte to write
+     * @return 32 bytes, positioned at 0
+     */
     public ByteBuffer toEntry(byte newStatus) {
         ByteBuffer entry = ByteBuffer.allocate(ENTRY_SIZE);
         entry.put(newStatus);
@@ -221,6 +320,13 @@ public class CpmFile implements CpmEntry {
         return entry;
     }
 
+    /**
+     * Returns the attributes as seven characters, a space for each attribute that is not set: {@code W} wheel
+     * required, {@code P} public, {@code D} date stamp, {@code w} wheel protect, {@code R} read-only, {@code I}
+     * system (invisible), {@code A} archived.
+     *
+     * @return the attributes
+     */
     public String getFlagsString() {
         return ((flags & (1 << FLAG_WHEEL_REQUIRED)) != 0 ? "W" : " ") +
                 ((flags & (1 << FLAG_PUBLIC_FILE)) != 0 ? "P" : " ") +
@@ -231,6 +337,13 @@ public class CpmFile implements CpmEntry {
                 ((flags & (1 << FLAG_ARCHIVED)) != 0 ? "A" : " ");
     }
 
+    /**
+     * Formats the raw fields of this entry as one table row (status, name, attributes, EX, S2, Rc, Bc and Al in
+     * hexadecimal), for inspecting a directory.
+     *
+     * @return the row
+     * @see #getLongHeader()
+     */
     public String toLongString() {
         return String.format("%02x |", status & 0xFF) +
                 String.format("%12s |", getFileName()) +

@@ -2,46 +2,80 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.io.cpmfs.entry;
 
-// https://manpages.debian.org/testing/cpmtools/cpm.5.en.html
-//CP/M Plus support disc labels, which are stored in an arbitrary directory entry. The structure of disc labels is:
-//
-//1 byte status 0x20
-//F0-E2 are the disc label
-//
-//1 byte mode: bit 7 activates password protection, bit 6 causes time stamps on access, but 5 causes time stamps on
-// modifications, bit 4 causes time stamps on creation and bit 0 is set when a label exists. Bit 4 and 6 are exclusively
-// set.
-//
-//1 byte password decode byte: To decode the password, xor this byte with the password bytes in reverse order.
-// To encode a password, add its characters to get the decode byte.
-
 import javax.annotation.concurrent.Immutable;
 import java.nio.ByteBuffer;
 import java.util.Objects;
 
 import static net.emustudio.emulib.io.cpmfs.entry.CpmFile.ENTRY_SIZE;
 
-//2 reserved bytes
-//8 password bytes
-//4 bytes label creation time stamp
-//4 bytes label modification time stamp
+/**
+ * A CP/M 3 (CP/M Plus) disc label entry.
+ * <p>
+ * CP/M 3 keeps the volume name and the disk-wide settings for passwords and timestamps in one directory entry with
+ * status {@code 20h}. The entry can be anywhere in the directory. Its mode byte tells the BDOS whether to check
+ * file passwords and which timestamps to record.
+ * <pre>
+ * 20 F0 F1 F2 F3 F4 F5 F6 F7 E0 E1 E2 LB PB RR RR
+ * P1 P2 P3 P4 P5 P6 P7 P8 D1 D1 D1 D1 D2 D2 D2 D2
+ * </pre>
+ * <ul>
+ *   <li>F0–E2 – label name, 7-bit ASCII, padded with spaces</li>
+ *   <li>LB – mode, see the {@code MODE_*} constants</li>
+ *   <li>PB – password decode byte</li>
+ *   <li>RR – reserved, 0</li>
+ *   <li>P1–P8 – encoded password</li>
+ *   <li>D1, D2 – label creation and update timestamps, in the {@link DateStamp} format</li>
+ * </ul>
+ * A password is stored encoded. The decode byte is the low byte of the sum of the 8 password characters
+ * (padded with spaces). Each character is XORed with the decode byte and the result is stored in reverse order.
+ * To decode, XOR the stored bytes with the decode byte and read them backwards. The encoding only hides the
+ * password from a casual look at the disk. This class keeps the encoded bytes and does not decode them.
+ *
+ * @see <a href="https://www.seasip.info/Cpm/format31.html">CP/M 3.1 disc formats (seasip.info)</a>
+ * @see <a href="https://manpages.debian.org/testing/cpmtools/cpm.5.en.html">cpm(5) – disc labels</a>
+ */
 @Immutable
 public class CpmPlusDiscLabel implements CpmEntry {
+    /** Status byte of a disc label entry. */
     public final static byte STATUS_LABEL = 0x20;
 
+    /** Mode bit 0: the label exists. */
     public static final int MODE_LABEL_EXISTS = 0x01;
+    /** Mode bit 4: record creation timestamps. Cannot be combined with {@link #MODE_TIMESTAMPS_ON_ACCESS}. */
     public static final int MODE_TIMESTAMPS_ON_CREATION = 0x10;
+    /** Mode bit 5: record update timestamps. */
     public static final int MODE_TIMESTAMPS_ON_MODIFICATION = 0x20;
+    /**
+     * Mode bit 6: record access timestamps. They take the slot of the creation timestamp, which is why this bit and
+     * {@link #MODE_TIMESTAMPS_ON_CREATION} cannot both be set.
+     */
     public static final int MODE_TIMESTAMPS_ON_ACCESS = 0x40;
+    /** Mode bit 7: the BDOS checks file passwords on this disk. */
     public static final int MODE_PASSWORD_PROTECTION = 0x80;
 
+    /** Label name, 11 characters with the space padding. */
     public final String label;
+    /** Mode byte (LB). */
     public final byte mode;
+    /** Password decode byte (PB). */
     public final byte passwordDecodeByte;
-    public final byte[] password; // 8 bytes
+    /** The 8 password bytes as stored, still encoded. */
+    public final byte[] password;
+    /** When the label was created. */
     public final DateStamp createStamp;
+    /** When the label was last updated. */
     public final DateStamp modifyStamp;
 
+    /**
+     * Creates a label entry.
+     *
+     * @param label              label name; only the first 11 characters are written
+     * @param mode               mode byte, see the {@code MODE_*} constants
+     * @param passwordDecodeByte password decode byte
+     * @param password           encoded password; only the first 8 bytes are written
+     * @param createStamp        label creation timestamp
+     * @param modifyStamp        label update timestamp
+     */
     public CpmPlusDiscLabel(String label, byte mode, byte passwordDecodeByte, byte[] password,
                             DateStamp createStamp, DateStamp modifyStamp) {
         this.label = Objects.requireNonNull(label);
@@ -52,6 +86,13 @@ public class CpmPlusDiscLabel implements CpmEntry {
         this.modifyStamp = Objects.requireNonNull(modifyStamp);
     }
 
+    /**
+     * Parses a label entry. Bit 7 of the name bytes is cleared.
+     *
+     * @param entry 32 bytes of a directory entry, read from the current position
+     * @return the label
+     * @throws IllegalArgumentException if the status is not {@link #STATUS_LABEL}
+     */
     public static CpmPlusDiscLabel fromEntry(ByteBuffer entry) {
         byte status = entry.get();
         if (status != STATUS_LABEL) {
@@ -97,6 +138,11 @@ public class CpmPlusDiscLabel implements CpmEntry {
         entry.put((byte) net.emustudio.emulib.Numbers.bin2bcd(stamp.minute & 0xFF));
     }
 
+    /**
+     * Encodes this label.
+     *
+     * @return 32 bytes, positioned at 0
+     */
     public ByteBuffer toEntry() {
         ByteBuffer entry = ByteBuffer.allocate(ENTRY_SIZE);
         entry.put(STATUS_LABEL);

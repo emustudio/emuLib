@@ -8,9 +8,37 @@ import java.nio.ByteBuffer;
 import java.util.Locale;
 
 /**
- * Special sector operations performed by the CP/M BIOS.
+ * Converts between CP/M records and the raw sectors stored in a disk image.
+ * <p>
+ * CP/M itself only knows 128-byte records. How a record is stored in a physical sector is decided by the BIOS of the
+ * particular system. The Altair 8800 floppy controllers (88-DCDD, 88-MDS) have no sector buffer or formatter; the
+ * BIOS reads and writes all 137 bytes of a hard-sectored sector, including a header, the 128-byte record, a stop byte
+ * and a checksum. Disk images of those systems store the whole 137-byte sector, so the record has to be taken out
+ * of it when reading, and a header and checksum have to be built when writing, because guest software can check
+ * them.
+ * <p>
+ * A record goes through these steps on its way to the image:
+ * <ol>
+ *   <li>The logical sector ({@link Position#sector}) is translated with the format's skew table, as the BIOS
+ *   {@code SECTRAN} routine does ({@link net.emustudio.emulib.io.cpmfs.CpmFormat#sectorSkewTable}).</li>
+ *   <li>{@link #physicalSector(int, int)} maps the translated sector to the slot in the track. Layouts that apply
+ *   their own skew below CP/M use it.</li>
+ *   <li>{@link #toSector(ByteBuffer, Position, int)} builds the raw sector.</li>
+ * </ol>
+ * Reading uses only {@link #toRecord(ByteBuffer, Position)}. It does not verify checksums, so images with damaged
+ * checksums can still be read.
+ * <p>
+ * Implementations are selected by the {@code sectorOps} name in the format catalog; see {@link #fromString(String)}.
+ *
+ * @see <a href="https://www.emustudio.net/documentation/user/altair8800/88-dcdd#sector-operations-sectorops">
+ * 88-DCDD user documentation, "Sector operations"</a>
  */
 public interface SectorOps {
+    /**
+     * Stores the record unchanged at the start of the sector, for images that contain plain 128-byte records.
+     * <p>
+     * Only the record bytes are written; if the sector is bigger, the rest of it keeps its content.
+     */
     SectorOps DUMMY = new SectorOps() {
         @Override
         public ByteBuffer toSector(ByteBuffer record, Position position) {
@@ -23,6 +51,16 @@ public interface SectorOps {
         }
     };
 
+    /**
+     * Finds sector operations by their name in the format catalog.
+     * <p>
+     * Supported names are {@code altair-floppy-mits}, {@code altair-floppy-deramp} and
+     * {@code altair-minidisk-deramp}. Case is ignored. Any other name, including {@code dummy}, returns
+     * {@link #DUMMY}.
+     *
+     * @param name sector operations name
+     * @return sector operations
+     */
     static SectorOps fromString(String name) {
         switch (name.toLowerCase(Locale.ENGLISH)) {
             case "altair-floppy-mits":
@@ -38,34 +76,50 @@ public interface SectorOps {
     }
 
     /**
-     * Converts record of max RECORD_SIZE bytes to raw sector.
-     * the record size might be less than RECORD_SIZE.
+     * Encodes a record into a raw sector.
+     * <p>
+     * The record buffer has a capacity of {@link net.emustudio.emulib.io.cpmfs.CpmFormat#RECORD_SIZE} bytes. Its
+     * limit can be lower for the last record of a file; the bytes after the limit are zero.
      *
      * @param record   CP/M record
-     * @param position position
-     * @return raw sector with correct length
+     * @param position track and logical sector of the record
+     * @return raw sector, with the position at 0 and the limit at the end of the data to write
      */
     ByteBuffer toSector(ByteBuffer record, Position position);
 
     /**
-     * Converts a record to a raw sector with the zero-based sector number from the CP/M translation table.
+     * Encodes a record into a raw sector, when the header must contain the sector number from the skew table.
+     * <p>
+     * {@link net.emustudio.emulib.io.cpmfs.DriveIO} always calls this method. The default ignores the translated
+     * sector.
+     *
+     * @param record           CP/M record; see {@link #toSector(ByteBuffer, Position)}
+     * @param position         track and logical sector of the record
+     * @param translatedSector sector number from the format's skew table, starting at 0
+     * @return raw sector
      */
     default ByteBuffer toSector(ByteBuffer record, Position position, int translatedSector) {
         return toSector(record, position);
     }
 
     /**
-     * Maps a CP/M translated sector to its physical slot on the track.
+     * Maps a translated sector to the slot of the sector within the track in the image.
+     * <p>
+     * The default returns the translated sector, which is right when all skew is in the format's skew table.
+     *
+     * @param track            track number
+     * @param translatedSector sector number from the format's skew table, starting at 0
+     * @return slot within the track, from 0 to {@code driveSpt - 1}
      */
     default int physicalSector(int track, int translatedSector) {
         return translatedSector;
     }
 
     /**
-     * Converts sector of sectorSize to RECORD_SIZE record.
+     * Extracts the 128-byte record from a raw sector. Header and checksum are not verified.
      *
-     * @param sector   sector
-     * @param position position
+     * @param sector   raw sector of {@code sectorSize} bytes
+     * @param position track and logical sector of the record
      * @return record
      */
     ByteBuffer toRecord(ByteBuffer sector, Position position);

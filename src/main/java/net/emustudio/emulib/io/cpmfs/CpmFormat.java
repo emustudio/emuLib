@@ -15,14 +15,23 @@ import static net.emustudio.emulib.io.cpmfs.entry.CpmFile.ENTRY_SIZE;
 import static net.emustudio.emulib.io.cpmfs.entry.CpmFile.RAW_BLOCK_POINTERS_COUNT;
 
 /**
- * Represents a CP/M disk format configuration.
+ * Layout of a CP/M disk image.
  * <p>
- * A CP/M format defines the logical layout of a disk, including how sectors are organized into blocks,
- * how directory entries are stored, and how sector interleaving (skew) is applied. It bridges the gap
- * between the physical disk geometry (tracks, sectors, sector size) and the logical CP/M filesystem
- * structure (blocks, extents, directory entries).
+ * A CP/M disk does not describe itself. The BIOS of each system holds a Disk Parameter Header with the skew table
+ * and a {@link DiskParameterBlock}, and the same bytes on disk mean different things under different parameters.
+ * To read an image outside its original system, these parameters must therefore be supplied from outside, like the
+ * {@code diskdefs} file of cpmtools. A format combines:
+ * <ul>
+ *   <li>the disk parameter block: record, block and directory geometry as CP/M sees it;</li>
+ *   <li>the skew table, which the BIOS {@code SECTRAN} routine would apply;</li>
+ *   <li>the raw sector size and {@link SectorOps}, which say how a record is stored in a raw sector of the image;</li>
+ *   <li>the variants of directory fields: the meaning of Bc and the timestamp format.</li>
+ * </ul>
  * <p>
- * Instances are typically constructed from a disk format file via {@link #load(Path)}.
+ * The image is assumed to store every track as {@code driveSpt} raw sectors of {@link #sectorSize} bytes, one
+ * CP/M record per raw sector. Deblocking, where one physical sector holds several records, is not supported.
+ * <p>
+ * Formats are usually loaded from a TOML catalog with {@link #load(Path)}.
  *
  * @see <a href="https://manpages.debian.org/testing/cpmtools/cpm.5.en.html">cpm(5) man page</a>
  * @see <a href="https://www.seasip.info/Cpm/format22.html">CP/M 2.2 directory format</a>
@@ -40,7 +49,7 @@ public class CpmFormat {
     public static final int ENTRIES_PER_RECORD = RECORD_SIZE / ENTRY_SIZE;
 
     /**
-     * Human-readable identification string for this disk format (e.g. "mits", "imsai").
+     * Format name from the catalog, such as {@code cpm2-simh}.
      */
     public final String id;
 
@@ -50,14 +59,14 @@ public class CpmFormat {
     public final DiskParameterBlock dpb;
 
     /**
-     * Block size in bytes, computed as {@code RECORD_SIZE * (BLM + 1)}.
-     * Common values are 1024, 2048, 4096, 8192, or 16384.
+     * Block size in bytes, computed as {@code RECORD_SIZE * (BLM + 1)}. CP/M allows 1024, 2048, 4096, 8192 and
+     * 16384.
      */
     public final int blockSize;
 
     /**
-     * List of block numbers allocated to the directory area, derived from the AL0/AL1 allocation bitmap
-     * in the Disk Parameter Block.
+     * Blocks reserved for the directory, in increasing order, decoded from AL0/AL1 in the Disk Parameter Block.
+     * The BDOS marks these blocks as used when it logs a drive in, so they are never given to a file.
      */
     public final List<Integer> directoryBlocks;
 
@@ -98,35 +107,41 @@ public class CpmFormat {
 
     /**
      * Sector skew factor, or {@code null} if an explicit skew table is used instead.
-     * The skew determines how logical sector numbers are interleaved on the physical track
-     * to allow time for the controller to process data between consecutive sector reads.
+     * <p>
+     * Skew spreads consecutive logical sectors over a track, so the computer has time to process a sector before
+     * the next one passes under the head. A skew of 1 means no interleave.
      */
     public final Integer sectorSkew;
 
     /**
-     * Sector skew table mapping logical sector indices to translated sector numbers.
-     * Either computed from {@link #sectorSkew} or provided directly by configuration.
+     * Translates each logical sector of a track (index) to a sector number, starting at 0, as the skew table of
+     * the BIOS does. {@link SectorOps#physicalSector(int, int)} can map that number further.
+     * <p>
+     * Computed from {@link #sectorSkew}, or given directly by the configuration when the BIOS table is not a
+     * simple interleave.
      */
     public final int[] sectorSkewTable;
 
     /**
-     * Sector operations (encode/decode) performed by the CP/M BIOS when reading/writing sectors.
-     * For example, Altair floppy drives use a special sector format.
+     * How records are stored in raw sectors. Altair floppies, for example, wrap each record in a header and a
+     * checksum.
      */
     public final SectorOps sectorOps;
 
     /**
-     * If {@code true}, the Bc (byte count) field in directory entries is interpreted as the number
-     * of <em>unused</em> bytes in the last record, rather than the number of <em>used</em> bytes.
-     * This variant is used by the ISX format.
+     * If {@code true}, the Bc (byte count) field of a file entry is the number of <em>unused</em> bytes in the last
+     * record rather than the number of used bytes. cpm(5) describes this for ISX, and cpmtools selects it with
+     * {@code os isx} in diskdefs. Other systems store used bytes, or 0 for a full record.
      *
-     * @see <a href="https://manpages.debian.org/testing/cpmtools/cpm.5.en.html">cpm(5) man page</a>
+     * @see <a href="https://manpages.debian.org/testing/cpmtools/cpm.5.en.html">cpm(5) – directory entries</a>
+     * @see <a href="https://manpages.debian.org/testing/cpmtools/diskdefs.5.en.html">diskdefs(5)</a>
+     * @see net.emustudio.emulib.io.cpmfs.entry.CpmFile#bc
      */
     public final boolean bcInterpretsAsUnused;
 
     /**
-     * The date/time stamping format used on this disk (e.g. native CP/M 2.2 timestamps,
-     * P2DOS timestamps, DateStamper, or none).
+     * How the disk stores file timestamps. It also decides which directory entries are reserved for timestamps and
+     * must not be used for files.
      */
     public final DateFormat dateFormat;
 
@@ -168,7 +183,7 @@ public class CpmFormat {
         } else if (!sectorSkewTable.isEmpty()) {
             this.sectorSkewTable = sectorSkewTable.stream().mapToInt(Integer::intValue).toArray();
         } else {
-            // Default: no interleave (skew = 1)
+            // No skew configured: logical sector n is sector n
             this.sectorSkewTable = computeSectorSkewTable(1, dpb.spt);
         }
 
@@ -208,12 +223,11 @@ public class CpmFormat {
     }
 
     /**
-     * Computes a sector skew table using the given skew factor and number of sectors per track.
+     * Computes a skew table from a skew factor, using the same algorithm as cpmtools.
      * <p>
-     * The skew table maps logical sector indices (0-based) to physical sector numbers. Sector
-     * interleaving is used so that after reading one sector, the disk has rotated past enough
-     * sectors to give the controller time to process the data before the next logical sector
-     * arrives under the read head.
+     * Each logical sector goes {@code sectorSkew} sectors after the previous one, modulo the track length. If that
+     * sector is already taken, which happens when the skew and the track length have a common factor, the next free
+     * sector is used.
      *
      * @param sectorSkew      the interleave factor (e.g. 1 = no interleave, 2 = every other sector)
      * @param sectorsPerTrack total number of sectors on one track
@@ -243,6 +257,15 @@ public class CpmFormat {
         return skewTable;
     }
 
+    /**
+     * Loads all formats from a TOML catalog file.
+     * <p>
+     * See {@link #fromConfig} for the file structure.
+     *
+     * @param file catalog file
+     * @return formats in the order of the file
+     * @throws IllegalArgumentException if the file cannot be read or contains an invalid format
+     */
     public static List<CpmFormat> load(Path file) {
         try {
             return fromConfig(new TomlParser().parse(file, FileNotFoundAction.THROW_ERROR));
@@ -258,6 +281,8 @@ public class CpmFormat {
      * {@code id}, {@code sectorSize}, {@code sectorSkew}, {@code sectorSkewTable},
      * {@code bcInterpretsAsUnused}, {@code dateFormat}, {@code sectorOps}, and a nested
      * {@code [format.dpb]} table for the Disk Parameter Block.
+     * <p>
+     * The method is package-private so that the night-config types do not become part of the public API.
      *
      * @param config the parsed contents of the disk format file
      * @return list of parsed CpmFormat instances (empty if no formats are defined)
@@ -288,10 +313,20 @@ public class CpmFormat {
                 }).collect(Collectors.toList());
     }
 
+    // Records in the data area: blocks 0 to DSM. Reserved tracks are not included.
     final long dataRecordCount() {
         return (dpb.dsm + 1L) * recordsPerBlock;
     }
 
+    /**
+     * Checks whether an image of the given size contains every directory sector of this format.
+     * <p>
+     * This is a quick check that an image can belong to the format before its directory is read. It does not require
+     * the full {@link #imageSize()}.
+     *
+     * @param imageSize image size in bytes
+     * @return {@code true} if all directory sectors lie within the image
+     */
     public boolean hasDirectory(long imageSize) {
         if (directoryBlocks.isEmpty()) return false;
         for (int block : directoryBlocks) {
@@ -304,15 +339,21 @@ public class CpmFormat {
         return true;
     }
 
+    /**
+     * Returns the size of a full image: {@link #tracks} tracks of {@code driveSpt} raw sectors.
+     *
+     * @return image size in bytes
+     */
     public long imageSize() {
         return (long) tracks * sectorSize * dpb.driveSpt;
     }
 
     /**
-     * Converts a logical track/sector position to a byte offset within the disk image.
+     * Converts a record position to the byte offset of its raw sector in the image.
      * <p>
-     * The offset accounts for the physical sector size, the number of physical sectors per track
-     * (driveSpt), and sector skew (interleaving).
+     * Tracks are stored one after another, each as {@code driveSpt} raw sectors. The sector is translated with
+     * {@link #sectorSkewTable} and {@link SectorOps#physicalSector(int, int)} first:
+     * {@code offset = track * driveSpt * sectorSize + slot * sectorSize}.
      *
      * @param position the track and (logical) sector position
      * @return absolute byte offset in the disk image
@@ -321,23 +362,23 @@ public class CpmFormat {
         return (long) dpb.driveSpt * sectorSize * position.track + (long) sectorSize * physicalSector(position);
     }
 
+    // Slot of the record's raw sector within its track
     int physicalSector(Position position) {
         return sectorOps.physicalSector(position.track, sectorSkewTable[position.sector]);
     }
 
     /**
-     * Converts a CP/M block number to a track/sector position.
+     * Returns the position of the first record of a block.
      * <p>
-     * Block 0 is the first data block (after the reserved/system tracks). The method computes
-     * the linear sector number from the block, accounts for the reserved track offset, and
-     * returns the corresponding track and sector.
+     * Block numbers count from the first track after the OFS reserved tracks, so block 0 starts at sector 0 of track
+     * OFS. Records of a block are consecutive logical sectors and can continue on the next track; see
+     * {@link Position#next(int)}. Reserved tracks cannot be reached through block numbers, which keeps the boot
+     * tracks out of reach of file operations.
      *
-     * @param blockNumber the CP/M block number (0-based, must not exceed DSM)
-     * @return the track/sector position
-     * @throws IllegalArgumentException if blockNumber exceeds the maximum block number (DSM)
+     * @param blockNumber block number, from 0 to DSM
+     * @return position of the first record of the block
+     * @throws IllegalArgumentException if blockNumber exceeds DSM
      */
-    // so far it is not allowed to write to system/boot tracks
-    // block 0 is basically the first data block
     public Position blockToPosition(int blockNumber) {
         if (blockNumber > dpb.dsm) {
             throw new IllegalArgumentException("Too big block number");
@@ -348,6 +389,11 @@ public class CpmFormat {
         return new Position(track, sector);
     }
 
+    /**
+     * Describes the raw geometry of a full image, for example after {@link DriveIO#format} created one.
+     *
+     * @return image size, sector size, sectors per track and tracks, one per line
+     */
     public String geometrySummary() {
         return String.join(System.lineSeparator(),
                 "File size: " + imageSize(),

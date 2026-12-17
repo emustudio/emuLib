@@ -15,78 +15,65 @@ import static net.emustudio.emulib.io.cpmfs.DateFormat.NATIVE2;
 import static net.emustudio.emulib.io.cpmfs.entry.CpmFile.ENTRY_SIZE;
 
 
-// Another source (https://www.cpm8680.com/cpmtools/cpm.htm) says:
-// P2DOS and CP/M Plus support time stamps, which are stored in each fourth directory entry.
-// This entry contains the time stamps for the extents using the previous three directory entries.
-// Note that you really have time stamps for each extent, no matter if it is the first extent of a file
-// or not. The structure of time stamp entries is:
-// 1 byte status 0x21
-// 8 bytes time stamp for third-last directory entry
-// 2 bytes unused
-// 8 bytes time stamp for second-last directory entry
-// 2 bytes unused
-// 8 bytes time stamp for last directory entry
-//
-
-// 1+10+10+8 = 29
-
-// A time stamp consists of two dates: Creation and modification date (the latter being recorded when the
-// file is closed). CP/M Plus further allows optionally to record the access instead of creation date as
-// first time stamp.
-
-// 2 bytes (little-endian) days starting with 1 at 01-01-1978
-// 1 byte hour in BCD format
-// 1 byte minute in BCD format
-
-// http://gaby.de/ftp/pub/cpm/znode51/articles/tcj/tcj35bmm.ws
-// Z80DOS, the finely-tuned final product is fully compatible with BackGrounder ii, NZ-COM and ZCPR34.
-// ZSDOS is, foremost, an up-to-date DOS.  It fully supports the established DateStamper standard
-
-// BackGrounder ii, as many readers of Jay Sage's column know, is a task-switching operating system
-// system extension of CP/M 2.2, ZSDOS, and ZRDOS.
-
 /**
- * CP/M Native datestamps entry
+ * A timestamp entry of the {@link DateFormat#NATIVE} or {@link DateFormat#NATIVE2} format.
  * <p>
- * It holds date/time stamps for previous 3 files. It is placed at each 4th place in a sector.
- * Used in CP/M Plus or ZDOS.
+ * The entry has status {@code 21h} ({@link #STATUS_DATESTAMP}) and is the fourth entry of a 128-byte directory
+ * record. It holds the stamps of the three entries before it in the same record: slot 0 for the first entry, 1 for
+ * the second and 2 for the third. Every entry has its own stamps, including later extents of a file.
  * <p>
- * Sources:
- * - <a href="https://manpages.debian.org/testing/cpmtools/cpm.5.en.html">https://manpages.debian.org/testing/cpmtools/cpm.5.en.html</a>
- * - <a href="https://www.seasip.info/Cpm/format22.html">https://www.seasip.info/Cpm/format22.html</a>
+ * {@link DateFormat#NATIVE} (Z80DOS, DOS+):
+ * <pre>
+ * 21 00 C1 C1 M1 M1 M1 M1 A1 A1 A1 A1 C2 C2 M2 M2
+ * M2 M2 A2 A2 A2 A2 C3 C3 M3 M3 M3 M3 A3 A3 A3 A3
+ * </pre>
+ * The creation stamp {@code Cn} has only the 2-byte day number, so its time reads as 00:00. Modification
+ * {@code Mn} and access {@code An} are full stamps.
  * <p>
- * Structure:
- * 21 00 C1 C1 M1 M1 M1 M1 A1 A1 A1 A1 C2 C2 M2 M2    !...............
- * M2 M2 A2 A2 A2 A2 C3 C3 M3 M3 M3 M3 A3 A3 A3 A3    ................
+ * {@link DateFormat#NATIVE2} (CP/M 3, P2DOS):
+ * <pre>
+ * 21 C1 C1 C1 C1 M1 M1 M1 M1 P1 00 C2 C2 C2 C2 M2
+ * M2 M2 M2 P2 00 C3 C3 C3 C3 M3 M3 M3 M3 P3 00 00
+ * </pre>
+ * There is no access stamp, so slot {@link #ACCESS} is {@link DateStamp#EMPTY}. {@code Cn} is read as the creation
+ * stamp even if a CP/M 3 disc label asks for access stamps. The CP/M 3 password mode bytes {@code Pn} are not
+ * kept: they are skipped when read and written as 0.
  * <p>
- * C1 = File 1 Create date
- * M1 = File 1 Modify date/time
- * A1 = File 1 Access date/time
- * C2 = File 2 Create date
- * M2 = File 2 Modify date/time
- * A2 = File 2 Access date/time
- * C3 = File 3 Create date
- * M3 = File 3 Modify date/time
- * A3 = File 3 Access date/time
- * <p>
- * The format of a date/time entry is:
- * <p>
- * DW      day     ;Julian day number, stored low byte first.
- * ;Day 1 = 1 Jan 1978.
- * DB      hour    ;BCD hour, eg 13h => 13:xx
- * DB      min     ;BCD minute
+ * A full stamp is the 2-byte day number (low byte first), then the hour and minute in BCD; see {@link DateStamp}.
+ *
+ * @see <a href="https://www.seasip.info/Cpm/format22.html">CP/M 2.2 disc formats, "Date stamps" (seasip.info)</a>
+ * @see <a href="https://www.seasip.info/Cpm/format31.html">CP/M 3.1 disc formats, "Date stamps" (seasip.info)</a>
+ * @see <a href="https://manpages.debian.org/testing/cpmtools/cpm.5.en.html">cpm(5) – native time stamps</a>
  */
 @Immutable
 public class CpmNativeDate implements CpmEntry {
+    /** Status byte of a timestamp entry. */
     public final static int STATUS_DATESTAMP = 0x21;
 
+    /** Index of the creation stamp in a stamp set. */
     public final static int CREATE = 0;
+    /** Index of the modification stamp in a stamp set. */
     public final static int MODIFY = 1;
+    /** Index of the access stamp in a stamp set; {@link DateStamp#EMPTY} for {@link DateFormat#NATIVE2}. */
     public final static int ACCESS = 2;
 
+    /**
+     * Stamp sets of the three preceding directory entries. {@code datestamps[slot][kind]}, where {@code slot} is
+     * 0–2 and {@code kind} is {@link #CREATE}, {@link #MODIFY} or {@link #ACCESS}.
+     */
     public final DateStamp[][] datestamps;
+    /** The layout of this entry, {@link DateFormat#NATIVE} or {@link DateFormat#NATIVE2}. */
     public final DateFormat format;
 
+    /**
+     * Creates a timestamp entry.
+     *
+     * @param file1  stamps of the first entry in the record: create, modify, access
+     * @param file2  stamps of the second entry
+     * @param file3  stamps of the third entry
+     * @param format {@link DateFormat#NATIVE} or {@link DateFormat#NATIVE2}
+     * @throws IllegalArgumentException if the format is neither of them
+     */
     public CpmNativeDate(DateStamp[] file1, DateStamp[] file2, DateStamp[] file3, DateFormat format) {
         if ((format != NATIVE) && (format != NATIVE2)) {
             throw new IllegalArgumentException("Expected NATIVE or NATIVE2 date format!");
@@ -100,6 +87,15 @@ public class CpmNativeDate implements CpmEntry {
         };
     }
 
+    /**
+     * Parses a timestamp entry.
+     *
+     * @param entry  buffer that starts with the 32-byte entry, positioned at 0
+     * @param format {@link DateFormat#NATIVE} or {@link DateFormat#NATIVE2}
+     * @return the timestamp entry
+     * @throws IllegalArgumentException if the format is neither of them, or the status is not
+     *                                  {@link #STATUS_DATESTAMP}
+     */
     public static CpmNativeDate fromEntry(ByteBuffer entry, DateFormat format) {
         switch (format) {
             case NATIVE:
@@ -163,6 +159,12 @@ public class CpmNativeDate implements CpmEntry {
         );
     }
 
+    /**
+     * Encodes this entry in its {@link #format}. For {@link DateFormat#NATIVE}, only the day of the creation stamp
+     * is written; for {@link DateFormat#NATIVE2}, the access stamp is not written.
+     *
+     * @return 32 bytes, positioned at 0
+     */
     public ByteBuffer toEntry() {
         switch (format) {
             case NATIVE:

@@ -9,16 +9,55 @@ import java.nio.ByteBuffer;
 import static net.emustudio.emulib.io.cpmfs.CpmFormat.RECORD_SIZE;
 
 /**
- * Altair 5.25" floppy disk format used by the
- * <a href="https://deramp.com/downloads/altair/software/minidisk/CPM%202.2/BIOS.ASM">DeRamp CP/M 2.2 BIOS</a>.
+ * 137-byte sector layout of the
+ * <a href="https://deramp.com/downloads/altair/software/minidisk/CPM%202.2/BIOS.ASM">DeRamp CP/M 2.2 BIOS</a>
+ * for Altair 5.25" minidisks (35 tracks of 16 sectors).
  * <p>
- * Tracks 0-3 store the payload at offsets 3-130, the stop byte at 131, and the checksum at 132.
+ * The layout follows the 8" floppy layout ({@link Altair8deramp}), with fewer system tracks. Byte offsets start
+ * at 0:
+ * <table>
+ *   <caption>DeRamp minidisk sector layout</caption>
+ *   <tr>
+ *     <th>Tracks</th>
+ *     <th>Byte 0</th>
+ *     <th>Bytes 1–2</th>
+ *     <th>Checksum</th>
+ *     <th>Record</th>
+ *     <th>Stop byte {@code FFh}</th>
+ *   </tr>
+ *   <tr>
+ *     <td>0–3 (system)</td>
+ *     <td>track | {@code 80h}</td>
+ *     <td>{@code 00h 01h}</td>
+ *     <td>132</td>
+ *     <td>3–130</td>
+ *     <td>131</td>
+ *   </tr>
+ *   <tr>
+ *     <td>4–34 (data)</td>
+ *     <td>track | {@code 80h}</td>
+ *     <td>sector, {@code 00h}</td>
+ *     <td>4</td>
+ *     <td>7–134</td>
+ *     <td>135</td>
+ *   </tr>
+ * </table>
+ * The checksum is the low byte of the sum of the 128 record bytes. Unlisted bytes are 0.
  * <p>
- * Tracks 4-34 store the sector number at offset 1, the checksum at 4, the payload at 7-134,
- * and the stop byte at 135. Both layouts store the track number with the sync bit set at offset 0.
+ * Unlike the 8" layout, there is no extra skew below CP/M: the sector from the skew table (interleave 2 in emuStudio's
+ * {@code cpm2-altair-minidisk-deramp} profile) is the slot on the track, and data-track headers store it.
+ *
+ * @see <a href="https://www.emustudio.net/documentation/user/altair8800/88-dcdd#sector-operations-sectorops">
+ * 88-DCDD user documentation, "Sector operations"</a>
  */
 public class AltairMinidiskDeramp implements SectorOps {
+    /**
+     * Raw sector size of an Altair minidisk.
+     */
     public static final int SECTOR_SIZE = 137;
+    /**
+     * Shared instance; the class has no state.
+     */
     public static final SectorOps INSTANCE = new AltairMinidiskDeramp();
 
     private static final int FIRST_DATA_TRACK = 4;

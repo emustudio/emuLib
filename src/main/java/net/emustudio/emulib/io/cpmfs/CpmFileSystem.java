@@ -27,17 +27,64 @@ import static net.emustudio.emulib.io.cpmfs.entry.CpmNativeDate.*;
 import static net.emustudio.emulib.io.cpmfs.entry.CpmPlusDiscLabel.STATUS_LABEL;
 
 
+/**
+ * Lists, reads, writes and removes files on a CP/M disk image.
+ * <p>
+ * CP/M keeps no allocation map on disk. The directory, stored in the blocks marked by AL0/AL1 in the
+ * {@link DiskParameterBlock}, is the only record of which blocks are in use. Each file is described by one or more
+ * 32-byte directory entries, called extents ({@link CpmFile}). An extent holds the file name, the extent number,
+ * record and byte counts, and pointers to the file's allocation blocks. {@link CpmEntry} lists the other entry types.
+ * <p>
+ * File names are compared without regard to case, because the CP/M command processor converts names to upper
+ * case. Most operations look at all user areas. {@link #readFileBytes(int, String)},
+ * {@link #writeUserZeroFile(String, byte[])} and {@link #removeFile(int, String)} work in one user area.
+ * <p>
+ * Limitations:
+ * <ul>
+ *   <li>Existing files cannot be overwritten or extended.</li>
+ *   <li>New files are written to user area 0 without attributes (read-only, system, archive).</li>
+ *   <li>Timestamps are maintained only for {@link DateFormat#NATIVE} and {@link DateFormat#NATIVE2}.
+ *   {@link DateFormat#DATE_STAMPER} timestamps in {@code !!!TIME&.DAT} are neither read nor updated.</li>
+ *   <li>The reserved (system) tracks are never written.</li>
+ * </ul>
+ * <p>
+ * Every change goes through {@link DriveIO}. To make a change on a mounted image all-or-nothing, use a staged
+ * {@code DriveIO} and commit it after the operation.
+ *
+ * @see <a href="https://www.seasip.info/Cpm/format22.html">CP/M 2.2 disc format</a>
+ * @see <a href="https://www.seasip.info/Cpm/format31.html">CP/M 3 disc format</a>
+ * @see <a href="https://manpages.debian.org/testing/cpmtools/cpm.5.en.html">cpm(5) from cpmtools</a>
+ */
 @NotThreadSafe
 public class CpmFileSystem {
+    /**
+     * Status byte of an unused or deleted directory entry. {@link DriveIO#format(java.nio.file.Path, CpmFormat)}
+     * fills new images with it.
+     */
     public final static int STATUS_UNUSED = 0xE5;
+    // Highest user area in CP/M 2.2 and CP/M 3
     private final static int MAX_USER_NUMBER = 0x0F;
+    // A logical extent always covers 16 KiB, whatever the block size
     private static final int RECORDS_PER_LOGICAL_EXTENT = 16 * 1024 / RECORD_SIZE;
 
     private final static Format format = DateTimeFormatter.ofPattern("dd-MMM-yy HH.mma").toFormat();
+
+    /**
+     * CP/M format of the image.
+     */
     public final CpmFormat cpmFormat;
     private final DriveIO driveIO;
+
+    // One directory entry covers (EXM + 1) logical extents. If EXM is below the maximum for the block size,
+    // the entry fills up before all its block pointers are used. For example, DeRamp CP/M 3 has 2K blocks and
+    // EXM = 0, so an entry uses only 8 of its 16 pointers.
     private final int maxBlocksPerExtent;
 
+    /**
+     * Creates a filesystem view of a disk image.
+     *
+     * @param driveIO access to the disk image; its CP/M format defines the layout
+     */
     public CpmFileSystem(DriveIO driveIO) {
         this.driveIO = Objects.requireNonNull(driveIO);
         this.cpmFormat = driveIO.cpmFormat;
@@ -45,12 +92,19 @@ public class CpmFileSystem {
         this.maxBlocksPerExtent = Math.min(cpmFormat.blockPointersCount, recordsPerExtent / cpmFormat.recordsPerBlock);
     }
 
+    // Adds the used part of a record. A byte count of 0 means the whole record.
     private static void getContent(ByteBuffer buffer, int byteCount, List<byte[]> result) {
         byte[] b = new byte[Math.min(byteCount == 0 ? RECORD_SIZE : byteCount, buffer.remaining())];
         buffer.get(b);
         result.add(b);
     }
 
+    /**
+     * Checks for an empty file whose name is blank and has only an extension, such as {@code .COM}.
+     * <p>
+     * Existing Altair images contain such entries, so {@link #validateDirectory()} must not reject them as a sign
+     * of a wrong format.
+     */
     private static boolean isEmptyExtensionOnlyFile(ByteBuffer entry) {
         // Existing Altair images can contain empty files named .COM, .HEX or .PRN.
         if ((entry.get(9) & 0x7F) == ' ') return false;
@@ -63,15 +117,33 @@ public class CpmFileSystem {
         return true;
     }
 
+    /**
+     * Lists files in all user areas, one item per file.
+     * <p>
+     * Only the first extent of each file (entry number 0) is returned. Its sizes describe only that extent.
+     *
+     * @return the first extent of each file
+     */
     public Stream<CpmFile> listExistingFiles() {
         return listValidFiles().filter(file -> file.entryNumber == 0);
     }
 
+    /**
+     * Checks whether a file exists in any user area. Case is ignored.
+     *
+     * @param fileName file name, such as {@code PIP.COM}
+     * @return {@code true} if the file exists
+     */
     public boolean exists(String fileName) {
         return listExistingFiles()
                 .anyMatch(file -> file.getFileName().toUpperCase(Locale.ENGLISH).equals(fileName.toUpperCase(Locale.ENGLISH)));
     }
 
+    /**
+     * Returns the CP/M 3 disc label.
+     *
+     * @return the label and its settings as text, or an empty string if the disk has no label
+     */
     public String getLabel() {
         return readDirectoryBlocks()
                 .flatMap(i -> i.v.flatMap(this::getEntries))
@@ -81,20 +153,46 @@ public class CpmFileSystem {
     }
 
     /**
-     * Reads a file as raw bytes.
+     * Reads a file from any user area.
+     * <p>
+     * Extents with this name are collected from all user areas. If the same name exists in more than one user
+     * area, use {@link #readFileBytes(int, String)}; this method would combine their extents.
      *
-     * @param fileName file name
-     * @return file content as byte array
-     * @throws IOException on reading error
+     * @param fileName file name; case is ignored
+     * @return file content
+     * @throws IOException              if the image cannot be read
+     * @throws IllegalArgumentException if the file does not exist
      */
     public byte[] readFileBytes(String fileName) throws IOException {
         return readFileBytes(fileName, user -> true);
     }
 
+    /**
+     * Reads a file from one user area.
+     *
+     * @param user     user area, 0–15
+     * @param fileName file name; case is ignored
+     * @return file content
+     * @throws IOException              if the image cannot be read
+     * @throws IllegalArgumentException if the file does not exist in the user area
+     */
     public byte[] readFileBytes(int user, String fileName) throws IOException {
         return readFileBytes(fileName, userArea -> userArea == user);
     }
 
+    /**
+     * Reads the extents of a file in extent-number order and joins their records.
+     * <p>
+     * The directory does not keep extents in file order, so they are sorted by extent number first. Each block
+     * pointer is one byte, or two bytes (low byte first) if DSM is above 255. Pointer 0 marks an unused slot, because
+     * block 0 always belongs to the directory. An entry holds {@code (EX & EXM) * 128 + RC} records
+     * ({@link CpmFile#numberOfRecords}), which limits how many records are read from its blocks, since the last
+     * block is usually only partly used.
+     * <p>
+     * The last record of the file is cut to the byte count (Bc) of the last extent. CP/M 2.2 leaves Bc at 0, which
+     * means the whole record. CP/M 2.2 text files then end with {@code 1Ah} (Ctrl-Z) followed by padding, which is
+     * returned as well.
+     */
     private byte[] readFileBytes(String fileName, IntPredicate matchesUser) throws IOException {
         List<CpmFile> entries = listValidFiles()
                 .filter(file -> matchesUser.test(file.status & 0xFF) && file.getFileName().equalsIgnoreCase(fileName))
@@ -168,21 +266,53 @@ public class CpmFileSystem {
         return true;
     }
 
+    /**
+     * Reads a file from any user area as text in the platform's default charset.
+     *
+     * @param fileName file name; case is ignored
+     * @return file content
+     * @throws IOException              if the image cannot be read
+     * @throws IllegalArgumentException if the file does not exist
+     * @see #readFileBytes(String)
+     */
     public String readFile(String fileName) throws IOException {
         return new String(readFileBytes(fileName));
     }
 
+    /**
+     * Writes a new file to user area 0.
+     *
+     * @param fileName file name with up to 8 characters, optionally followed by a dot and up to 3 characters
+     * @param content  file content
+     * @throws IOException if a file with the name exists in any user area, if the disk or directory is full, or if
+     *                     the image cannot be written
+     * @see #writeUserZeroFile(String, byte[])
+     */
     public void writeFileBytes(String fileName, byte[] content) throws IOException {
         writeFileBytes(fileName, content, exists(fileName));
     }
 
     /**
-     * Saves new output in user area 0. Files with the same name in other user areas are unaffected.
+     * Writes a new file to user area 0. Files with the same name in other user areas are unaffected.
+     *
+     * @param fileName file name with up to 8 characters, optionally followed by a dot and up to 3 characters
+     * @param content  file content
+     * @throws IOException if the file exists in user area 0, if the disk or directory is full, or if the image
+     *                     cannot be written
      */
     public void writeUserZeroFile(String fileName, byte[] content) throws IOException {
         writeFileBytes(fileName, content, fileExists(0, fileName));
     }
 
+    /**
+     * Checks that the directory makes sense for this format.
+     * <p>
+     * A wrong format often still reads as a directory with plausible entries. Every entry is therefore checked:
+     * its status, the characters of its name, and that its blocks are at most DSM, outside the directory area and
+     * not used by another entry. Call this before changing an image whose format was chosen by a user.
+     *
+     * @throws IOException if an entry is invalid, or if the image cannot be read
+     */
     public void validateDirectory() throws IOException {
         Set<Integer> allocated = new HashSet<>();
         if (!directoryEntries().allMatch(entry -> validDirectoryEntry(entry, allocated))) {
@@ -206,6 +336,11 @@ public class CpmFileSystem {
         return listValidFiles().anyMatch(file -> (file.status & 0xFF) == user && file.getFileName().equalsIgnoreCase(fileName));
     }
 
+    /**
+     * Writes a new file: free directory entries are checked first, then data blocks are written, then the
+     * directory entries that point to them. If the operation fails part way, no directory entry points to the
+     * new blocks, so they stay free.
+     */
     private void writeFileBytes(String fileName, byte[] content, boolean exists) throws IOException {
         if (exists) {
             throw new IOException("File cpm://" + fileName + " already exists. Overwrites are not supported");
@@ -230,10 +365,33 @@ public class CpmFileSystem {
         writeExtentsToDirectory(fileName, bp, contentInExtents);
     }
 
+    /**
+     * Writes a new text file to user area 0, encoded in the platform's default charset.
+     *
+     * @param fileName file name with up to 8 characters, optionally followed by a dot and up to 3 characters
+     * @param content  file content
+     * @throws IOException if a file with the name exists in any user area, if the disk or directory is full, or if
+     *                     the image cannot be written
+     */
     public void writeFile(String fileName, String content) throws IOException {
         writeFileBytes(fileName, content.getBytes());
     }
 
+    /**
+     * Writes one directory entry per group of block pointers into free entry slots.
+     * <p>
+     * Free slots are grouped by directory block and by record within the block, because a directory record is
+     * read and written as a whole. Each entry gets:
+     * <ul>
+     *   <li>EX and S2: the number of the last logical extent the entry covers. Entry {@code n} covers logical
+     *   extents {@code n * (EXM + 1)} and up.</li>
+     *   <li>RC: the number of records in that last logical extent.</li>
+     *   <li>Bc: bytes used in the last record, or unused bytes if {@link CpmFormat#bcInterpretsAsUnused}. A full
+     *   last record is written as 128 ({@code 80h}) rather than 0; both read back as 128 bytes.</li>
+     * </ul>
+     *
+     * @see <a href="https://www.seasip.info/Cpm/format22.html">CP/M 2.2 disc format</a>
+     */
     private void writeExtentsToDirectory(String fileName, List<List<Byte>> bp,
                                          List<List<List<ByteBuffer>>> contentInExtents) throws IOException {
         Iterator<I<Stream<I<Stream<Integer>>>>> freeExtentsBlocks = findFreeDataExtents().iterator();
@@ -308,15 +466,20 @@ public class CpmFileSystem {
     }
 
     /**
-     * Writes a timestamp to the SFCB (Stamp File Control Block) entry for a file extent.
+     * Stamps a new directory entry with the current time, for {@link DateFormat#NATIVE} and
+     * {@link DateFormat#NATIVE2}.
      * <p>
-     * In NATIVE/NATIVE2 format, every 4th directory entry (index 3 within each record) is an SFCB
-     * that holds timestamps for the previous 3 directory entries (at indices 0, 1, 2).
+     * The stamps live in the SFCB (CP/M 3 calls it the stamp file control block), entry 3 of the same record, which
+     * holds the stamps of entries 0–2. If the record has no SFCB yet, an empty one is created. The creation and
+     * modification stamps of the slot are set to now; the access stamp is left empty, since the file has not been
+     * read. {@link DateFormat#NATIVE} keeps only the day of the creation stamp.
      * <p>
-     * For a newly written file, both creation and modification timestamps are set to current time.
+     * The SFCB is decoded and encoded as a whole, so in {@link DateFormat#NATIVE2} the CP/M 3 password mode bytes of
+     * the other two slots are reset to 0.
      *
-     * @param directorySector the directory record ByteBuffer
-     * @param entryIndex      entry index within the record (0, 1, or 2)
+     * @param directorySector the directory record
+     * @param entryIndex      index of the new entry in the record, 0–2
+     * @see net.emustudio.emulib.io.cpmfs.entry.CpmNativeDate
      */
     private void writeTimestampIfNeeded(ByteBuffer directorySector, int entryIndex) {
         if (cpmFormat.dateFormat != NATIVE && cpmFormat.dateFormat != NATIVE2) {
@@ -365,15 +528,31 @@ public class CpmFileSystem {
     }
 
     /**
-     * Removes a file from disk. It erases just file extents (frees block allocation), but keeps
-     * data in blocks untouched. Also clears associated SFCB timestamp slots for NATIVE/NATIVE2 formats.
+     * Removes a file from all user areas.
+     * <p>
+     * As in the CP/M BDOS, only the directory is changed: every used entry with this name gets the status
+     * {@code E5h}, which frees its blocks. The status is not checked, so CP/M 3 password entries of the file are
+     * removed too. The data in the blocks is left as it is. For {@link DateFormat#NATIVE} and
+     * {@link DateFormat#NATIVE2}, the timestamps of the removed entries are cleared as well, so that a new file in the
+     * same slot does not inherit them.
+     * <p>
+     * Nothing happens if the file does not exist.
+     *
+     * @param fileName file name; case is ignored
+     * @throws UncheckedIOException if the image cannot be read
+     * @throws RuntimeException     if the image cannot be written
      */
     public void removeFile(String fileName) {
         removeFile(fileName, status -> status != STATUS_UNUSED);
     }
 
     /**
-     * Removes all extents for one file in the specified user area.
+     * Removes a file from one user area.
+     *
+     * @param user     user area, 0–15
+     * @param fileName file name; case is ignored
+     * @throws IOException if the file does not exist in the user area
+     * @see #removeFile(String)
      */
     public void removeFile(int user, String fileName) throws IOException {
         if (!fileExists(user, fileName)) throw new IOException("File no longer exists in user area " + user);
@@ -425,10 +604,11 @@ public class CpmFileSystem {
     }
 
     /**
-     * Clears SFCB timestamp slots for removed directory entries.
+     * Clears the SFCB stamps of removed entries, so that a file written later into the same entry does not show
+     * the stamps of the removed one. Records without an SFCB are left as they are.
      *
-     * @param entryList    list of directory entries in a record (4 entries)
-     * @param removedSlots which slots (0, 1, 2) had entries removed
+     * @param entryList    the 4 entries of a directory record
+     * @param removedSlots which of the entries 0–2 were removed
      */
     private void clearTimestampSlots(List<ByteBuffer> entryList, boolean[] removedSlots) {
         boolean anyRemoved = false;
@@ -473,10 +653,15 @@ public class CpmFileSystem {
     }
 
     /**
-     * Finds native datestamp entries
-     * A native datestamp is every 4th entry
+     * Lists file timestamps for {@link DateFormat#NATIVE} and {@link DateFormat#NATIVE2} disks.
+     * <p>
+     * Walks the directory and pairs each SFCB (status {@code 21h}) with the three entries before it. Only entries
+     * of user areas 0–15 with EX = 0 are listed, so a file normally appears once, with the stamps of its first
+     * entry. Each line holds the file name and the creation, modification and access stamps.
      *
-     * @return native datestamps
+     * @return one line per file, or an empty list if the format has no such timestamps
+     * @throws UncheckedIOException if the image cannot be read
+     * @see net.emustudio.emulib.io.cpmfs.entry.CpmNativeDate
      */
     public List<String> listNativeDates() {
         if (cpmFormat.dateFormat != NATIVE && cpmFormat.dateFormat != NATIVE2) {
@@ -521,6 +706,12 @@ public class CpmFileSystem {
         return format.format(time).replace("AM", "a").replace("PM", "p");
     }
 
+    /**
+     * Lists the CP/M 3 password entries (status {@code 10h}–{@code 1Fh}).
+     *
+     * @return one line per password entry
+     * @throws UncheckedIOException if the image cannot be read
+     */
     public List<String> listPasswords() {
         return readDirectoryBlocks()
                 .flatMap(i -> i.v.flatMap(this::getEntries))
@@ -533,6 +724,12 @@ public class CpmFileSystem {
                 .collect(Collectors.toList());
     }
 
+    /**
+     * Writes the blocks to free allocation blocks and returns the raw block pointers for each directory entry.
+     * <p>
+     * A new entry is started after {@link #maxBlocksPerExtent} blocks. The pointers of the last entry are padded with
+     * zeros to the 16 bytes of the allocation map.
+     */
     private List<List<Byte>> writeContent(List<List<ByteBuffer>> contentInBlocks) throws IOException {
         // will not update timestamps
         List<Integer> freeBlocks = findFreeBlocks().limit(contentInBlocks.size()).collect(Collectors.toList());
@@ -570,6 +767,7 @@ public class CpmFileSystem {
         return bp;
     }
 
+    // Groups blocks by directory entry, at most maxBlocksPerExtent blocks per entry.
     private <T> List<List<T>> splitToExtents(List<T> contentInBlocks) {
         List<T> blocksPerExtent = new ArrayList<>();
         List<List<T>> extents = new ArrayList<>(List.of(blocksPerExtent));
@@ -587,6 +785,12 @@ public class CpmFileSystem {
         return extents;
     }
 
+    /**
+     * Returns blocks that no file entry points to, in increasing order.
+     * <p>
+     * CP/M has no free-block map on disk; the BDOS builds its allocation vector from the directory when a drive is
+     * logged in. This method does the same. Blocks up to the last directory block are never returned.
+     */
     private Stream<Integer> findFreeBlocks() {
         Set<Integer> reservedBlocks = listValidFiles().flatMapToInt(this::allocationBlocks)
                 .boxed().collect(Collectors.toSet());
@@ -598,6 +802,7 @@ public class CpmFileSystem {
                 .filter(b -> !reservedBlocks.contains(b));
     }
 
+    // Block numbers used by an entry. Pointers are 16-bit little-endian if DSM > 255; 0 means "no block".
     private IntStream allocationBlocks(CpmFile file) {
         return (cpmFormat.blockPointerIsWord
                 ? IntStream.range(0, RAW_BLOCK_POINTERS_COUNT / 2).map(i ->
@@ -606,16 +811,18 @@ public class CpmFileSystem {
     }
 
     /**
-     * Returns free "data" extents per block and sector.
+     * Returns free directory entries that can hold a file, label or password, grouped by directory block and by
+     * record within the block.
      * <p>
-     * "Data" means that they can be used for files, label or password, but not for timestamp extents (both native
-     * and date-stamper).
+     * Entry indexes restart at 0 in every record. Entries reserved for timestamps are left out:
+     * <ul>
+     *   <li>{@link DateFormat#NATIVE}, {@link DateFormat#NATIVE2}: entry 3 of every record holds the timestamps of
+     *   entries 0–2 and must never become a file entry.</li>
+     *   <li>{@link DateFormat#DATE_STAMPER}: the first directory entry must stay {@code !!!TIME&.DAT}. Entry 0
+     *   of every record is skipped, which covers it.</li>
+     * </ul>
      *
-     * <p>
-     * The indexes returned are "entry indexes": they reset to 0 on each new sector
-     * Note: if a native timestamps are used, then every 4th entry represents a date-time entry of previous 3 entries.
-     *
-     * @return free extents per directory block and sector
+     * @return free entry indexes per directory block and record
      */
     private Stream<I<Stream<I<Stream<Integer>>>>> findFreeDataExtents() {
         return readDirectoryBlocks().map(block -> {
@@ -634,6 +841,8 @@ public class CpmFileSystem {
         });
     }
 
+    // Splits content into 128-byte records grouped into blocks. Each record buffer has a capacity of 128 bytes.
+    // The last one is limited to the bytes actually used and is zero after that limit.
     private List<List<ByteBuffer>> splitToBlocks(byte[] content) {
         if (content.length == 0) return List.of();
         ByteBuffer contentData = ByteBuffer.wrap(content);
@@ -667,9 +876,9 @@ public class CpmFileSystem {
     }
 
     /**
-     * Read directory blocks, indexed by real block index
+     * Reads the directory blocks listed in AL0/AL1, each as a stream of records.
      *
-     * @return directory blocks (indexed)
+     * @return directory blocks, indexed by block number
      */
     private Stream<I<Stream<ByteBuffer>>> readDirectoryBlocks() {
         return cpmFormat.directoryBlocks
@@ -701,12 +910,22 @@ public class CpmFileSystem {
         return record;
     }
 
+    /**
+     * Lists every file extent in all user areas (status 0–15), in directory order.
+     * <p>
+     * A file with several directory entries appears several times. Use {@link #listExistingFiles()} for one item per
+     * file.
+     *
+     * @return file extents
+     * @throws UncheckedIOException if the image cannot be read
+     */
     public Stream<CpmFile> listValidFiles() {
         return directoryEntries()
                 .filter(entry -> (CpmEntry.getStatus(entry) & 0xFF) <= MAX_USER_NUMBER)
                 .map(entry -> CpmFile.fromEntry(entry, cpmFormat.dpb.exm));
     }
 
+    // All DRM + 1 directory entries. Directory blocks can hold more entries than DRM allows; the rest are ignored.
     private Stream<ByteBuffer> directoryEntries() {
         return readDirectoryBlocks().flatMap(block -> block.v.flatMap(this::getEntries))
                 .limit(cpmFormat.dpb.drm + 1);
