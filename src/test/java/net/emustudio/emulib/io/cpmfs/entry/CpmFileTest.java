@@ -201,6 +201,13 @@ public class CpmFileTest {
     }
 
     @Test
+    public void testCheckFileNameRejectsBlankName() {
+        for (String name : new String[]{".", "", ".TXT", " A.TXT"}) {
+            assertThrows(name, IllegalArgumentException.class, () -> CpmFile.checkFileName(name));
+        }
+    }
+
+    @Test
     public void testConstructorAcceptsFullLengthName() {
         assertEquals("ABCDEFGH.TXT", new CpmFile((byte) 0, "ABCDEFGH.TXT", 0, 0, (byte) 0, (byte) 0, (byte) 1, zeroAl()).getFileName());
     }

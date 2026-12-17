@@ -85,8 +85,8 @@ public class CpmNativeDate implements CpmEntry {
      * @param file1         stamps of the first entry in the record: create, modify, access
      * @param file2         stamps of the second entry
      * @param file3         stamps of the third entry
-     * @param passwordModes the 3 password mode bytes {@code P1}–{@code P3}; {@link DateFormat#NATIVE} does not
-     *                      store them
+     * @param passwordModes the 3 password mode bytes {@code P1}–{@code P3}; ignored for {@link DateFormat#NATIVE},
+     *                      which does not store them, so its modes are always 0
      * @param format        {@link DateFormat#NATIVE} or {@link DateFormat#NATIVE2}
      * @throws IllegalArgumentException if the format is neither of them, or there are not 3 password modes
      */
@@ -105,7 +105,7 @@ public class CpmNativeDate implements CpmEntry {
                 Objects.requireNonNull(file2),
                 Objects.requireNonNull(file3)
         };
-        this.passwordModes = passwordModes.clone();
+        this.passwordModes = (format == NATIVE) ? new byte[3] : passwordModes.clone();
     }
 
     /**

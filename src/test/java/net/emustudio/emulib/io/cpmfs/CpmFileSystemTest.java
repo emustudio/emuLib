@@ -336,12 +336,13 @@ public class CpmFileSystemTest {
     }
 
     @Test
-    public void testTooLongNameIsRejectedBeforeWriting() throws IOException {
+    public void testInvalidNameIsRejectedBeforeWriting() throws IOException {
         CpmFileSystem fs = openFs();
         byte[] before = Files.readAllBytes(imageFile);
 
         assertThrows(IllegalArgumentException.class, () -> fs.writeFileBytes("ABCDEFGHI.TXT", new byte[10]));
         assertThrows(IllegalArgumentException.class, () -> fs.writeFileBytes("ABC.TEXT", new byte[10]));
+        assertThrows(IllegalArgumentException.class, () -> fs.writeFileBytes(".", new byte[10]));
 
         assertArrayEquals(before, Files.readAllBytes(imageFile));
     }

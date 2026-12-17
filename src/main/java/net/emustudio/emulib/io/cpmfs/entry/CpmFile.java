@@ -173,15 +173,24 @@ public class CpmFile implements CpmEntry {
      * would be cut or would run into the next field, so it is rejected rather than changed. The characters
      * {@code < > . , ; : = ? * [ ]} are rejected as well, because cpm(5) forbids them: the CP/M command processor
      * reads them as delimiters or wildcards and could not reach the file. The dot before the extension is allowed.
+     * <p>
+     * The name must not be empty or start with a space. A blank first character in the name field marks a broken
+     * entry for {@link net.emustudio.emulib.io.cpmfs.CpmFileSystem#validateDirectory()}, which accepts such names
+     * only for empty files found on existing Altair images, so a file written under such a name would make the image
+     * look invalid.
      *
      * @param fileName file name with an optional extension, such as {@code FILE.COM}
-     * @throws IllegalArgumentException if the name or the extension is too long or has a forbidden character
+     * @throws IllegalArgumentException if the name is empty or starts with a space, if the name or the extension is
+     *                                  too long, or if it has a forbidden character
      * @see <a href="https://manpages.debian.org/testing/cpmtools/cpm.5.en.html">cpm(5) – directory entries</a>
      */
     public static void checkFileName(String fileName) {
         int lastDot = fileName.lastIndexOf('.');
         String name = fileName.substring(0, (lastDot == -1) ? fileName.length() : lastDot);
         String ext = (lastDot == -1) ? "" : fileName.substring(lastDot + 1);
+        if (name.isEmpty() || name.charAt(0) == ' ') {
+            throw new IllegalArgumentException("File name must not be empty or start with a space: '" + fileName + "'");
+        }
         if (name.length() > 8 || ext.length() > 3) {
             throw new IllegalArgumentException("File name must have up to 8 characters and an extension of up to 3: " + fileName);
         }

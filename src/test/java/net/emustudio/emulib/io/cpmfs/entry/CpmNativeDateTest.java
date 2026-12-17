@@ -182,6 +182,18 @@ public class CpmNativeDateTest {
     }
 
     @Test
+    public void testNativeIgnoresPasswordModes() {
+        DateStamp[] stamps = {DateStamp.EMPTY, DateStamp.EMPTY, DateStamp.EMPTY};
+
+        CpmNativeDate nd = new CpmNativeDate(stamps, stamps, stamps, new byte[]{1, 2, 3}, DateFormat.NATIVE);
+
+        for (int slot = 0; slot < 3; slot++) {
+            assertEquals(0, nd.getPasswordMode(slot));
+            assertEquals(0, CpmNativeDate.fromEntry(nd.toEntry(), DateFormat.NATIVE).getPasswordMode(slot));
+        }
+    }
+
+    @Test
     public void testNativeEntryWithInvalidStampsRoundTrips() {
         ByteBuffer original = makeNativeEntry(100, 200, 300);
         original.put(6, (byte) 0xFF).put(7, (byte) 0x1A); // modify hour and minute of slot 0
