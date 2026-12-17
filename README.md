@@ -76,7 +76,7 @@ If Gradle fails with a JVM version error, point `JAVA_HOME` to a JDK 17+ install
   Live annotations shared through the host application
 - `net.emustudio.emulib`
   General-purpose bit, number, radix, locking, sleep, and unchecked-call utilities
-- `net.emustudio.emulib.io`, `net.emustudio.emulib.io.audio`, `net.emustudio.emulib.recording`
+- `net.emustudio.emulib.io`, `net.emustudio.emulib.io.audio`, `net.emustudio.emulib.io.recording`
   APIs for file formats, I/O, audio playback, and media recording
 - `net.emustudio.emulib.ui`
   Shared UI constants, icons, and reusable Swing components
