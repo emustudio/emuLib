@@ -71,12 +71,14 @@ public class Bits {
     /**
      * Make the absolute value from the number stored in two's complement.
      * <p>
-     * If the number is already positive, it is kept as-is.
+     * The lowest {@code length} bits are interpreted as a signed number. If the number is already positive, it is kept
+     * as-is.
      *
      * @return a new {@link Bits} instance with the negative sign removed
      */
     public Bits absolute() {
-        return new Bits(Math.abs(number), length);
+        int shift = 32 - length;
+        return new Bits(Math.abs((number << shift) >> shift), length);
     }
 
     /**

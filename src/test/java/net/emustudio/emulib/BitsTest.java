@@ -23,6 +23,14 @@ public class BitsTest {
     }
 
     @Test
+    public void testAbsoluteUsesBitLengthAsSignBit() {
+        assertEquals(2, new Bits(0xFE, 8).absolute().number);
+        assertEquals(0x80, new Bits(0x80, 8).absolute().number);
+        assertEquals(2, new Bits(0xFFFE, 16).absolute().number);
+        assertEquals(0xFE, new Bits(0xFE, 16).absolute().number);
+    }
+
+    @Test
     public void testBitReverseWorks() {
         Bits bits = new Bits(0b11000111, 6);
         assertEquals(0b11111000, bits.reverseBits().number);
