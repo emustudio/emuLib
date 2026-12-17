@@ -8,8 +8,6 @@ import javax.annotation.concurrent.Immutable;
 import java.nio.ByteBuffer;
 import java.util.Objects;
 
-import static net.emustudio.emulib.Numbers.bcd2bin;
-import static net.emustudio.emulib.Numbers.bin2bcd;
 import static net.emustudio.emulib.io.cpmfs.DateFormat.NATIVE;
 import static net.emustudio.emulib.io.cpmfs.DateFormat.NATIVE2;
 import static net.emustudio.emulib.io.cpmfs.entry.CpmFile.ENTRY_SIZE;
@@ -41,6 +39,7 @@ import static net.emustudio.emulib.io.cpmfs.entry.CpmFile.ENTRY_SIZE;
  * {@link #getPasswordMode(int)}, so that rewriting the entry does not drop the protection of a file.
  * <p>
  * A full stamp is the 2-byte day number (low byte first), then the hour and minute in BCD; see {@link DateStamp}.
+ * Stamps with invalid BCD bytes are kept as they are, so {@link #toEntry()} returns the bytes that were parsed.
  *
  * @see <a href="https://www.seasip.info/Cpm/format22.html">CP/M 2.2 disc formats, "Date stamps" (seasip.info)</a>
  * @see <a href="https://www.seasip.info/Cpm/format31.html">CP/M 3.1 disc formats, "Date stamps" (seasip.info)</a>
@@ -171,25 +170,17 @@ public class CpmNativeDate implements CpmEntry {
                 ((entry.get() & 0xFF) | ((entry.get() & 0xFF) << 8)),
                 0, 0
         );
-        DateStamp modify = parseDateStamp(entry);
-        DateStamp access = parseDateStamp(entry);
+        DateStamp modify = DateStamp.read(entry);
+        DateStamp access = DateStamp.read(entry);
         return new DateStamp[]{create, modify, access};
     }
 
     private static DateStamp[] parseNative2File(ByteBuffer entry, byte[] passwordModes, int slot) {
-        DateStamp create = parseDateStamp(entry);
-        DateStamp modify = parseDateStamp(entry);
+        DateStamp create = DateStamp.read(entry);
+        DateStamp modify = DateStamp.read(entry);
         passwordModes[slot] = entry.get();
         entry.get(); // reserved
         return new DateStamp[]{create, modify, DateStamp.EMPTY};
-    }
-
-    private static DateStamp parseDateStamp(ByteBuffer entry) {
-        return new DateStamp(
-                ((entry.get() & 0xFF) | ((entry.get() & 0xFF) << 8)),
-                bcd2bin(entry.get() & 0xFF),
-                bcd2bin(entry.get() & 0xFF)
-        );
     }
 
     /**
@@ -216,14 +207,8 @@ public class CpmNativeDate implements CpmEntry {
         for (DateStamp[] ds : datestamps) {
             entry.put((byte) (ds[CREATE].days & 0xFF));
             entry.put((byte) (ds[CREATE].days >>> 8));
-            entry.put((byte) (ds[MODIFY].days & 0xFF));
-            entry.put((byte) (ds[MODIFY].days >>> 8));
-            entry.put((byte) bin2bcd(ds[MODIFY].hour & 0xFF));
-            entry.put((byte) bin2bcd(ds[MODIFY].minute & 0xFF));
-            entry.put((byte) (ds[ACCESS].days & 0xFF));
-            entry.put((byte) (ds[ACCESS].days >>> 8));
-            entry.put((byte) bin2bcd(ds[ACCESS].hour & 0xFF));
-            entry.put((byte) bin2bcd(ds[ACCESS].minute & 0xFF));
+            ds[MODIFY].write(entry);
+            ds[ACCESS].write(entry);
         }
         entry.position(0);
         entry.limit(ENTRY_SIZE);
@@ -235,14 +220,8 @@ public class CpmNativeDate implements CpmEntry {
         entry.put((byte) STATUS_DATESTAMP);
         for (int slot = 0; slot < datestamps.length; slot++) {
             DateStamp[] ds = datestamps[slot];
-            entry.put((byte) (ds[CREATE].days & 0xFF));
-            entry.put((byte) (ds[CREATE].days >>> 8));
-            entry.put((byte) bin2bcd(ds[CREATE].hour & 0xFF));
-            entry.put((byte) bin2bcd(ds[CREATE].minute & 0xFF));
-            entry.put((byte) (ds[MODIFY].days & 0xFF));
-            entry.put((byte) (ds[MODIFY].days >>> 8));
-            entry.put((byte) bin2bcd(ds[MODIFY].hour & 0xFF));
-            entry.put((byte) bin2bcd(ds[MODIFY].minute & 0xFF));
+            ds[CREATE].write(entry);
+            ds[MODIFY].write(entry);
             entry.put(passwordModes[slot]);
             entry.put((byte) 0); // reserved
         }

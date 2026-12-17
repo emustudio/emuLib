@@ -4,6 +4,8 @@ package net.emustudio.emulib.io.cpmfs.entry;
 
 import org.junit.Test;
 
+import java.nio.ByteBuffer;
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -76,5 +78,51 @@ public class DateStampTest {
         LocalDate date = now.dateTime.toLocalDate();
         assertFalse(date.isBefore(before));
         assertFalse(date.isAfter(after));
+    }
+
+    @Test
+    public void testReadValidStamp() {
+        ByteBuffer buffer = ByteBuffer.wrap(new byte[]{0x64, 0x00, 0x23, 0x59});
+        DateStamp ds = DateStamp.read(buffer);
+
+        assertEquals(DateStamp.SIZE, buffer.position());
+        assertTrue(ds.isValid());
+        assertEquals(100, ds.days);
+        assertEquals(23, ds.hour);
+        assertEquals(59, ds.minute);
+        assertEquals(LocalDateTime.of(1978, 4, 10, 23, 59), ds.dateTime);
+    }
+
+    @Test
+    public void testInvalidStampIsReadAndWrittenBackUnchanged() {
+        byte[][] invalid = {
+                {1, 0, 0x24, 0x00}, // hour out of range
+                {1, 0, 0x10, 0x60}, // minute out of range
+                {1, 0, 0x1A, 0x00}, // not BCD, decodes to a valid hour
+                {1, 0, (byte) 0xFF, (byte) 0xFF}
+        };
+        for (byte[] bytes : invalid) {
+            DateStamp ds = DateStamp.read(ByteBuffer.wrap(bytes));
+            assertFalse(ds.isValid());
+            assertNull(ds.dateTime);
+            assertTrue(ds.toString(), ds.toString().startsWith("invalid"));
+
+            ByteBuffer written = ByteBuffer.allocate(DateStamp.SIZE);
+            ds.write(written);
+            assertArrayEquals(bytes, written.array());
+        }
+    }
+
+    @Test
+    public void testWriteEncodesDaysLowByteFirstAndTimeInBcd() {
+        ByteBuffer written = ByteBuffer.allocate(DateStamp.SIZE);
+        new DateStamp(0x1234, 23, 59).write(written);
+        assertArrayEquals(new byte[]{0x34, 0x12, 0x23, 0x59}, written.array());
+    }
+
+    @Test
+    public void testConstructorRejectsOutOfRangeTime() {
+        assertThrows(DateTimeException.class, () -> new DateStamp(1, 24, 0));
+        assertThrows(DateTimeException.class, () -> new DateStamp(1, 0, 60));
     }
 }

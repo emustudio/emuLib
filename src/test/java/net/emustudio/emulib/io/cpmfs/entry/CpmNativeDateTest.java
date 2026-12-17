@@ -10,7 +10,7 @@ import java.nio.ByteBuffer;
 import static net.emustudio.emulib.Numbers.bin2bcd;
 import static net.emustudio.emulib.io.cpmfs.entry.CpmFile.ENTRY_SIZE;
 import static net.emustudio.emulib.io.cpmfs.entry.CpmNativeDate.*;
-import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.*;
 
 public class CpmNativeDateTest {
 
@@ -179,5 +179,29 @@ public class CpmNativeDateTest {
         assertEquals((byte) 0x80, serialized.get(9));
         assertEquals((byte) 0x40, serialized.get(19));
         assertEquals((byte) 0x20, serialized.get(29));
+    }
+
+    @Test
+    public void testNativeEntryWithInvalidStampsRoundTrips() {
+        ByteBuffer original = makeNativeEntry(100, 200, 300);
+        original.put(6, (byte) 0xFF).put(7, (byte) 0x1A); // modify hour and minute of slot 0
+
+        CpmNativeDate nd = CpmNativeDate.fromEntry(original.duplicate(), DateFormat.NATIVE);
+
+        assertFalse(nd.datestamps[0][MODIFY].isValid());
+        assertTrue(nd.datestamps[1][MODIFY].isValid());
+        assertEquals(original, nd.toEntry());
+    }
+
+    @Test
+    public void testNative2EntryWithInvalidStampsRoundTrips() {
+        ByteBuffer original = makeNative2Entry(100, 200, 300);
+        original.put(3, (byte) 0x25).put(8, (byte) 0x1A); // create hour and modify minute of slot 0
+
+        CpmNativeDate nd = CpmNativeDate.fromEntry(original.duplicate(), DateFormat.NATIVE2);
+
+        assertFalse(nd.datestamps[0][CREATE].isValid());
+        assertFalse(nd.datestamps[0][MODIFY].isValid());
+        assertEquals(original, nd.toEntry());
     }
 }

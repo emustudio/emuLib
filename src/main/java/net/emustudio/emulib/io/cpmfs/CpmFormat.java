@@ -280,7 +280,8 @@ public class CpmFormat {
      * Expects a top-level {@code [[format]]} array of tables, each containing keys such as
      * {@code id}, {@code sectorSize}, {@code sectorSkew}, {@code sectorSkewTable},
      * {@code bcInterpretsAsUnused}, {@code dateFormat}, {@code sectorOps}, and a nested
-     * {@code [format.dpb]} table for the Disk Parameter Block.
+     * {@code [format.dpb]} table for the Disk Parameter Block. A missing {@code sectorOps} means {@code dummy}; an
+     * unknown name is an error, see {@link SectorOps#fromString(String)}.
      * <p>
      * The method is package-private so that the night-config types do not become part of the public API.
      *

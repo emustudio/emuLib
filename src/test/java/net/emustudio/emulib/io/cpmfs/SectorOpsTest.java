@@ -13,6 +13,7 @@ import java.nio.ByteBuffer;
 import static net.emustudio.emulib.io.cpmfs.CpmFormat.RECORD_SIZE;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 
 public class SectorOpsTest {
 
@@ -151,8 +152,14 @@ public class SectorOpsTest {
     }
 
     @Test
-    public void testFromStringUnknownReturnsDummy() {
-        assertSame(SectorOps.DUMMY, SectorOps.fromString("unknown-ops"));
+    public void testFromStringDummy() {
+        assertSame(SectorOps.DUMMY, SectorOps.fromString("dummy"));
+        assertSame(SectorOps.DUMMY, SectorOps.fromString("DUMMY"));
+    }
+
+    @Test
+    public void testFromStringUnknownThrows() {
+        assertThrows(IllegalArgumentException.class, () -> SectorOps.fromString("altair-floppy-mtis"));
     }
 }
 

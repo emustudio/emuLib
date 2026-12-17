@@ -13,6 +13,7 @@ import java.nio.ByteBuffer;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -123,5 +124,46 @@ public class DriveIOTest {
 
         assertThrows(FileAlreadyExistsException.class, () -> DriveIO.format(imageFile, cpmFormat));
         assertArrayEquals(existing, Files.readAllBytes(imageFile));
+    }
+
+    @Test
+    public void testShortRecordIsZeroPaddedToSectorSize() throws Exception {
+        Position position = cpmFormat.blockToPosition(1);
+        long offset = cpmFormat.positionToOffset(position);
+        ByteBuffer record = ByteBuffer.allocate(CpmFormat.RECORD_SIZE);
+        record.put(new byte[]{1, 2, 3}).flip();
+
+        try (DriveIO io = new DriveIO(imageFile, cpmFormat, READ, WRITE)) {
+            io.writeRecord(position, record);
+        }
+
+        byte[] image = Files.readAllBytes(imageFile);
+        assertEquals(3, image[(int) offset + 2]);
+        for (int i = 3; i < CpmFormat.RECORD_SIZE; i++) {
+            assertEquals("byte " + i, 0, image[(int) offset + i]);
+        }
+    }
+
+    @Test
+    public void testDummyRecordIsZeroPaddedInBiggerSector() throws Exception {
+        DiskParameterBlock dpb = DiskParameterBlock.fromBSH(16, 16, 3, 59, 31, 0x80, 0, 2);
+        CpmFormat format = new CpmFormat("big-sectors", dpb, 256, 1, Collections.emptyList(),
+                SectorOps.DUMMY, false, DateFormat.NOT_USED);
+        Path image = folder.getRoot().toPath().resolve("big-sectors.dsk");
+        DriveIO.format(image, format);
+        Position position = format.blockToPosition(1);
+        long offset = format.positionToOffset(position);
+        ByteBuffer record = ByteBuffer.allocate(CpmFormat.RECORD_SIZE);
+        Arrays.fill(record.array(), (byte) 7);
+
+        try (DriveIO io = new DriveIO(image, format, READ, WRITE)) {
+            io.writeRecord(position, record);
+        }
+
+        byte[] bytes = Files.readAllBytes(image);
+        assertEquals(7, bytes[(int) offset + CpmFormat.RECORD_SIZE - 1]);
+        for (int i = CpmFormat.RECORD_SIZE; i < 256; i++) {
+            assertEquals("byte " + i, 0, bytes[(int) offset + i]);
+        }
     }
 }

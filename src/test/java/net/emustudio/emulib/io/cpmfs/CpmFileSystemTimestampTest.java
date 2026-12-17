@@ -9,7 +9,9 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -142,6 +144,8 @@ public class CpmFileSystemTimestampTest {
     // Directory starts at track 2: 2 tracks * 16 sectors * 128 bytes
     private static final int DIRECTORY_OFFSET = 2 * 16 * 128;
     private static final int FIRST_SFCB_P1 = DIRECTORY_OFFSET + 3 * 32 + 9;
+    private static final int FIRST_SFCB_C1_HOUR = DIRECTORY_OFFSET + 3 * 32 + 3;
+    private static final int FIRST_SFCB_C1_MINUTE = DIRECTORY_OFFSET + 3 * 32 + 4;
 
     private byte readImageByte(int offset) throws IOException {
         return java.nio.file.Files.readAllBytes(imageFile)[offset];
@@ -178,5 +182,62 @@ public class CpmFileSystemTimestampTest {
         String[] parts = fs.listNativeDates().get(0).split("\\|");
         assertEquals(3, parts.length);
         assertTrue("NATIVE2 has no access stamp: '" + parts[2] + "'", parts[2].trim().isEmpty());
+    }
+
+    @Test
+    public void testListNativeDatesListsFileWhoseFirstEntryHasNonZeroEx() throws IOException {
+        // 2K blocks and DSM < 256 give EXM = 1, so the only entry of a 20K file has EX = 1
+        DiskParameterBlock dpb = DiskParameterBlock.fromBSH(16, 16, 4, 59, 31, 0x80, 0, 2);
+        CpmFormat format = new CpmFormat("grouped-ts", dpb, 128, 1, Collections.emptyList(),
+                SectorOps.DUMMY, false, DateFormat.NATIVE2);
+        Path image = folder.getRoot().toPath().resolve("grouped-ts.dsk");
+        DriveIO.format(image, format);
+
+        try (DriveIO drive = new DriveIO(image, format, READ, WRITE)) {
+            CpmFileSystem fs = new CpmFileSystem(drive);
+            fs.writeFileBytes("BIG.BIN", new byte[20 * 1024]);
+
+            List<String> dates = fs.listNativeDates();
+            assertEquals(1, dates.size());
+            assertTrue(dates.get(0), dates.get(0).contains("BIG.BIN"));
+        }
+    }
+
+    @Test
+    public void testListNativeDatesPairsStampsWithEntriesOfTheSameRecord() throws IOException {
+        openFs().writeFile("MOVED.TXT", "moved");
+        // Move the first directory record, with its SFCB, to the second one. The first record has no SFCB then.
+        byte[] image = Files.readAllBytes(imageFile);
+        System.arraycopy(image, DIRECTORY_OFFSET, image, DIRECTORY_OFFSET + 128, 128);
+        Arrays.fill(image, DIRECTORY_OFFSET, DIRECTORY_OFFSET + 128, (byte) 0xE5);
+        Files.write(imageFile, image);
+
+        List<String> dates = openFs().listNativeDates();
+        assertEquals(1, dates.size());
+        assertTrue(dates.get(0), dates.get(0).contains("MOVED.TXT"));
+    }
+
+    @Test
+    public void testOutOfRangeStampIsListedAndKept() throws IOException {
+        openFs().writeFile("F1.TXT", "one");
+        writeImageByte(FIRST_SFCB_C1_HOUR, (byte) 0x25);
+
+        CpmFileSystem fs = openFs();
+        String line = fs.listNativeDates().get(0);
+        assertTrue(line, line.split("\\|")[0].contains("invalid"));
+
+        fs.writeFile("F2.TXT", "two");
+        fs.removeFile("F2.TXT");
+        assertEquals(0x25, readImageByte(FIRST_SFCB_C1_HOUR));
+    }
+
+    @Test
+    public void testNonBcdStampIsKept() throws IOException {
+        openFs().writeFile("F1.TXT", "one");
+        writeImageByte(FIRST_SFCB_C1_MINUTE, (byte) 0x1A);
+
+        CpmFileSystem fs = openFs();
+        fs.writeFile("F2.TXT", "two");
+        assertEquals(0x1A, readImageByte(FIRST_SFCB_C1_MINUTE));
     }
 }

@@ -117,25 +117,11 @@ public class CpmPlusDiscLabel implements CpmEntry {
         entry.get(password);
 
         // 4 bytes creation timestamp (days low, days high, hour BCD, minute BCD)
-        DateStamp createStamp = readDateStamp(entry);
+        DateStamp createStamp = DateStamp.read(entry);
         // 4 bytes modification timestamp
-        DateStamp modifyStamp = readDateStamp(entry);
+        DateStamp modifyStamp = DateStamp.read(entry);
 
         return new CpmPlusDiscLabel(label, mode, passwordDecodeByte, password, createStamp, modifyStamp);
-    }
-
-    private static DateStamp readDateStamp(ByteBuffer entry) {
-        int days = (entry.get() & 0xFF) | ((entry.get() & 0xFF) << 8);
-        int hour = net.emustudio.emulib.Numbers.bcd2bin(entry.get() & 0xFF);
-        int minute = net.emustudio.emulib.Numbers.bcd2bin(entry.get() & 0xFF);
-        return new DateStamp(days, hour, minute);
-    }
-
-    private static void writeDateStamp(ByteBuffer entry, DateStamp stamp) {
-        entry.put((byte) (stamp.days & 0xFF));
-        entry.put((byte) (stamp.days >>> 8));
-        entry.put((byte) net.emustudio.emulib.Numbers.bin2bcd(stamp.hour & 0xFF));
-        entry.put((byte) net.emustudio.emulib.Numbers.bin2bcd(stamp.minute & 0xFF));
     }
 
     /**
@@ -169,8 +155,8 @@ public class CpmPlusDiscLabel implements CpmEntry {
         entry.put(pw);
 
         // timestamps
-        writeDateStamp(entry, createStamp);
-        writeDateStamp(entry, modifyStamp);
+        createStamp.write(entry);
+        modifyStamp.write(entry);
 
         entry.position(0);
         entry.limit(ENTRY_SIZE);

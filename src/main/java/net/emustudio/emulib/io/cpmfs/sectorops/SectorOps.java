@@ -37,7 +37,8 @@ public interface SectorOps {
     /**
      * Stores the record unchanged at the start of the sector, for images that contain plain 128-byte records.
      * <p>
-     * Only the record bytes are written; if the sector is bigger, the rest of it keeps its content.
+     * The sector is returned as it is. {@link net.emustudio.emulib.io.cpmfs.DriveIO} fills the rest of the sector
+     * with zeros, so the bytes after the end of a file and after the record in a bigger sector are 0.
      */
     SectorOps DUMMY = new SectorOps() {
         @Override
@@ -54,15 +55,18 @@ public interface SectorOps {
     /**
      * Finds sector operations by their name in the format catalog.
      * <p>
-     * Supported names are {@code altair-floppy-mits}, {@code altair-floppy-deramp} and
-     * {@code altair-minidisk-deramp}. Case is ignored. Any other name, including {@code dummy}, returns
-     * {@link #DUMMY}.
+     * Supported names are {@code dummy}, {@code altair-floppy-mits}, {@code altair-floppy-deramp} and
+     * {@code altair-minidisk-deramp}. Case is ignored. An unknown name is an error rather than {@link #DUMMY}: a
+     * misspelled name would otherwise read garbage from an Altair image and corrupt it on write.
      *
      * @param name sector operations name
      * @return sector operations
+     * @throws IllegalArgumentException if the name is unknown
      */
     static SectorOps fromString(String name) {
         switch (name.toLowerCase(Locale.ENGLISH)) {
+            case "dummy":
+                return DUMMY;
             case "altair-floppy-mits":
                 return Altair8mits.INSTANCE;
             case "altair-floppy-deramp":
@@ -70,9 +74,9 @@ public interface SectorOps {
             case "altair-minidisk-deramp":
                 return AltairMinidiskDeramp.INSTANCE;
             default:
-                return DUMMY;
+                throw new IllegalArgumentException("Unknown sector operations '" + name + "'; expected dummy, "
+                        + "altair-floppy-mits, altair-floppy-deramp or altair-minidisk-deramp");
         }
-
     }
 
     /**
@@ -83,7 +87,8 @@ public interface SectorOps {
      *
      * @param record   CP/M record
      * @param position track and logical sector of the record
-     * @return raw sector, with the position at 0 and the limit at the end of the data to write
+     * @return raw sector, with the position at 0 and the limit at the end of the data to write; a sector shorter than
+     * {@code sectorSize} is filled up with zeros
      */
     ByteBuffer toSector(ByteBuffer record, Position position);
 
