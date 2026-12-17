@@ -174,5 +174,29 @@ public class CpmFileTest {
         CpmFile f = new CpmFile((byte) 0, "A.B", 0, 33, (byte) 0, (byte) 0, (byte) 1, zeroAl());
         assertEquals(33, f.entryNumber);
     }
-}
 
+    @Test(expected = IllegalArgumentException.class)
+    public void testConstructorRejectsInvalidCharInName() {
+        new CpmFile((byte) 0, "A*B.TXT", 0, 0, (byte) 0, (byte) 0, (byte) 1, zeroAl());
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testConstructorRejectsInvalidCharInExtension() {
+        new CpmFile((byte) 0, "AB.T;T", 0, 0, (byte) 0, (byte) 0, (byte) 1, zeroAl());
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testConstructorRejectsDotInName() {
+        new CpmFile((byte) 0, "A.B.C", 0, 0, (byte) 0, (byte) 0, (byte) 1, zeroAl());
+    }
+
+    @Test
+    public void testFromEntryKeepsStoredNameWithInvalidChars() {
+        ByteBuffer entry = ByteBuffer.allocate(ENTRY_SIZE);
+        entry.put((byte) 0);
+        entry.put("A*B     TXT".getBytes());
+        entry.rewind();
+
+        assertEquals("A*B.TXT", CpmFile.fromEntry(entry, (byte) 0).getFileName());
+    }
+}

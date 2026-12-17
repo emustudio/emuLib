@@ -11,19 +11,18 @@ import java.time.temporal.ChronoUnit;
  * <p>
  * On disk, a stamp has 4 bytes: the day number as a 16-bit value (low byte first), then the hour and the minute in
  * BCD. This is the format of CP/M 3, P2DOS, Z80DOS and DOS+, used by {@link CpmNativeDate} and
- * {@link CpmPlusDiscLabel}. The specification counts days from 1 January 1978 as day 1. This class holds binary
- * values; the entry classes convert from and to BCD. A day number of 0 ({@link #EMPTY}) is used where there is no
- * stamp.
+ * {@link CpmPlusDiscLabel}. The specification counts days from 1 January 1978 as day 1, so day {@code n} is
+ * {@code n - 1} days after {@link #FIRST_DAY}. This class holds binary values; the entry classes convert from and to
+ * BCD.
  * <p>
- * <b>Known difference:</b> {@link #dateTime} and {@link #now()} count 1 January 1978 as day 0, so they are one day
- * off from the specification. Stamps written here read back correctly here, but a stamp written by CP/M shows one
- * day later than CP/M meant, and CP/M shows a stamp written here one day earlier.
+ * A day number of 0 ({@link #EMPTY}) means there is no stamp. Its {@link #dateTime} is 31 December 1977, the day
+ * before day 1, so check {@link #days} rather than the date to find a missing stamp.
  *
  * @see <a href="https://www.seasip.info/Cpm/format31.html">CP/M 3.1 disc formats, "Date stamps" (seasip.info)</a>
  * @see <a href="https://manpages.debian.org/testing/cpmtools/cpm.5.en.html">cpm(5) – native time stamps</a>
  */
 public class DateStamp {
-    /** 1 January 1978, the date CP/M counts days from. */
+    /** 1 January 1978, day 1 of the CP/M day count. */
     public final static LocalDate FIRST_DAY = LocalDate.of(1978, 1, 1);
     /** All fields 0; written where there is no stamp. */
     public final static DateStamp EMPTY = new DateStamp(0, 0, 0);
@@ -35,7 +34,10 @@ public class DateStamp {
     /** Minute, 0–59, binary (not BCD). */
     public final int minute;
 
-    /** {@link #FIRST_DAY} plus {@link #days} days, at {@link #hour}:{@link #minute}. See the class note on day 0. */
+    /**
+     * {@link #FIRST_DAY} plus {@code days - 1} days, at {@link #hour}:{@link #minute}. For day 0 (no stamp), this is
+     * 31 December 1977.
+     */
     public final LocalDateTime dateTime;
 
     /**
@@ -50,19 +52,19 @@ public class DateStamp {
         this.days = days;
         this.hour = hour;
         this.minute = minute;
-        this.dateTime = FIRST_DAY.plusDays(days).atTime(hour, minute);
+        this.dateTime = FIRST_DAY.plusDays(days - 1L).atTime(hour, minute);
     }
 
     /**
      * Creates a DateStamp from the current system date and time.
      * <p>
-     * Days are counted the same way as in {@link #dateTime}, so the result reads back as today.
+     * Today is day 1 plus the days since {@link #FIRST_DAY}, so CP/M and {@link #dateTime} both read it as today.
      *
      * @return DateStamp representing current date/time in CP/M format
      */
     public static DateStamp now() {
         LocalDateTime now = LocalDateTime.now();
-        int days = (int) ChronoUnit.DAYS.between(FIRST_DAY, now.toLocalDate());
+        int days = (int) ChronoUnit.DAYS.between(FIRST_DAY, now.toLocalDate()) + 1;
         return new DateStamp(days, now.getHour(), now.getMinute());
     }
 

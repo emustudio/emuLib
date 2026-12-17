@@ -36,8 +36,9 @@ import static net.emustudio.emulib.io.cpmfs.entry.CpmFile.ENTRY_SIZE;
  * M2 M2 M2 P2 00 C3 C3 C3 C3 M3 M3 M3 M3 P3 00 00
  * </pre>
  * There is no access stamp, so slot {@link #ACCESS} is {@link DateStamp#EMPTY}. {@code Cn} is read as the creation
- * stamp even if a CP/M 3 disc label asks for access stamps. The CP/M 3 password mode bytes {@code Pn} are not
- * kept: they are skipped when read and written as 0.
+ * stamp even if a CP/M 3 disc label asks for access stamps. {@code Pn} is the CP/M 3 password mode of entry
+ * {@code n}, with the same bits as the mode byte of a {@link CpmPlusPassword password entry}. It is kept, see
+ * {@link #getPasswordMode(int)}, so that rewriting the entry does not drop the protection of a file.
  * <p>
  * A full stamp is the 2-byte day number (low byte first), then the hour and minute in BCD; see {@link DateStamp}.
  *
@@ -64,9 +65,10 @@ public class CpmNativeDate implements CpmEntry {
     public final DateStamp[][] datestamps;
     /** The layout of this entry, {@link DateFormat#NATIVE} or {@link DateFormat#NATIVE2}. */
     public final DateFormat format;
+    private final byte[] passwordModes;
 
     /**
-     * Creates a timestamp entry.
+     * Creates a timestamp entry with password modes 0.
      *
      * @param file1  stamps of the first entry in the record: create, modify, access
      * @param file2  stamps of the second entry
@@ -75,8 +77,27 @@ public class CpmNativeDate implements CpmEntry {
      * @throws IllegalArgumentException if the format is neither of them
      */
     public CpmNativeDate(DateStamp[] file1, DateStamp[] file2, DateStamp[] file3, DateFormat format) {
+        this(file1, file2, file3, new byte[3], format);
+    }
+
+    /**
+     * Creates a timestamp entry.
+     *
+     * @param file1         stamps of the first entry in the record: create, modify, access
+     * @param file2         stamps of the second entry
+     * @param file3         stamps of the third entry
+     * @param passwordModes the 3 password mode bytes {@code P1}–{@code P3}; {@link DateFormat#NATIVE} does not
+     *                      store them
+     * @param format        {@link DateFormat#NATIVE} or {@link DateFormat#NATIVE2}
+     * @throws IllegalArgumentException if the format is neither of them, or there are not 3 password modes
+     */
+    public CpmNativeDate(DateStamp[] file1, DateStamp[] file2, DateStamp[] file3, byte[] passwordModes,
+                         DateFormat format) {
         if ((format != NATIVE) && (format != NATIVE2)) {
             throw new IllegalArgumentException("Expected NATIVE or NATIVE2 date format!");
+        }
+        if (passwordModes.length != 3) {
+            throw new IllegalArgumentException("Expected 3 password modes, got " + passwordModes.length);
         }
 
         this.format = Objects.requireNonNull(format);
@@ -85,6 +106,17 @@ public class CpmNativeDate implements CpmEntry {
                 Objects.requireNonNull(file2),
                 Objects.requireNonNull(file3)
         };
+        this.passwordModes = passwordModes.clone();
+    }
+
+    /**
+     * Returns the CP/M 3 password mode {@code Pn} of an entry. It is always 0 for {@link DateFormat#NATIVE}.
+     *
+     * @param slot index of the entry in the record, 0–2
+     * @return the password mode byte
+     */
+    public byte getPasswordMode(int slot) {
+        return passwordModes[slot];
     }
 
     /**
@@ -126,11 +158,12 @@ public class CpmNativeDate implements CpmEntry {
             throw new IllegalArgumentException("Invalid entry status (expected " + STATUS_DATESTAMP + ")");
         }
 
-        DateStamp[] file1 = parseNative2File(entry);
-        DateStamp[] file2 = parseNative2File(entry);
-        DateStamp[] file3 = parseNative2File(entry);
+        byte[] passwordModes = new byte[3];
+        DateStamp[] file1 = parseNative2File(entry, passwordModes, 0);
+        DateStamp[] file2 = parseNative2File(entry, passwordModes, 1);
+        DateStamp[] file3 = parseNative2File(entry, passwordModes, 2);
 
-        return new CpmNativeDate(file1, file2, file3, NATIVE2);
+        return new CpmNativeDate(file1, file2, file3, passwordModes, NATIVE2);
     }
 
     private static DateStamp[] parseNativeFile(ByteBuffer entry) {
@@ -143,11 +176,11 @@ public class CpmNativeDate implements CpmEntry {
         return new DateStamp[]{create, modify, access};
     }
 
-    private static DateStamp[] parseNative2File(ByteBuffer entry) {
+    private static DateStamp[] parseNative2File(ByteBuffer entry, byte[] passwordModes, int slot) {
         DateStamp create = parseDateStamp(entry);
         DateStamp modify = parseDateStamp(entry);
-        entry.get();
-        entry.get();
+        passwordModes[slot] = entry.get();
+        entry.get(); // reserved
         return new DateStamp[]{create, modify, DateStamp.EMPTY};
     }
 
@@ -200,7 +233,8 @@ public class CpmNativeDate implements CpmEntry {
     private ByteBuffer toEntryNative2() {
         ByteBuffer entry = ByteBuffer.allocate(ENTRY_SIZE);
         entry.put((byte) STATUS_DATESTAMP);
-        for (DateStamp[] ds : datestamps) {
+        for (int slot = 0; slot < datestamps.length; slot++) {
+            DateStamp[] ds = datestamps[slot];
             entry.put((byte) (ds[CREATE].days & 0xFF));
             entry.put((byte) (ds[CREATE].days >>> 8));
             entry.put((byte) bin2bcd(ds[CREATE].hour & 0xFF));
@@ -209,8 +243,8 @@ public class CpmNativeDate implements CpmEntry {
             entry.put((byte) (ds[MODIFY].days >>> 8));
             entry.put((byte) bin2bcd(ds[MODIFY].hour & 0xFF));
             entry.put((byte) bin2bcd(ds[MODIFY].minute & 0xFF));
-            entry.put((byte) 0);
-            entry.put((byte) 0);
+            entry.put(passwordModes[slot]);
+            entry.put((byte) 0); // reserved
         }
         entry.position(0);
         entry.limit(ENTRY_SIZE);

@@ -3,6 +3,7 @@
 package net.emustudio.emulib.io.cpmfs.entry;
 
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 import static net.emustudio.emulib.io.cpmfs.entry.CpmFile.ENTRY_SIZE;
@@ -27,7 +28,8 @@ import static net.emustudio.emulib.io.cpmfs.entry.CpmFile.ENTRY_SIZE;
  * A password is stored encoded. The decode byte is the low byte of the sum of the 8 password characters
  * (padded with spaces). Each character is XORed with the decode byte and the result is stored in reverse order.
  * To decode, XOR the stored bytes with the decode byte and read them backwards. The encoding only hides the
- * password from a casual look at the disk. This class keeps the encoded bytes and does not decode them.
+ * password from a casual look at the disk. This class keeps the encoded bytes in {@link #password}, so that
+ * {@link #toEntry()} writes them back unchanged, and the decoded password in {@link #passwordString}.
  * <p>
  * Some CP/M 2.2 systems (P2DOS) use statuses {@code 10h}–{@code 1Fh} for files in user areas 16–31 instead. Such
  * entries are read as passwords too.
@@ -49,7 +51,7 @@ public class CpmPlusPassword implements CpmEntry {
     public final byte passwordDecodeByte;
     /** The 8 password bytes as stored, still encoded. */
     public final byte[] password;
-    /** {@link #password} converted to a string as it is, without decoding. */
+    /** The decoded password, without the space padding. */
     public final String passwordString;
 
     /**
@@ -70,7 +72,15 @@ public class CpmPlusPassword implements CpmEntry {
         this.mode = mode;
         this.passwordDecodeByte = passwordDecodeByte;
         this.password = Objects.requireNonNull(password);
-        this.passwordString = new String(password);
+        this.passwordString = decode(password, passwordDecodeByte);
+    }
+
+    private static String decode(byte[] password, byte passwordDecodeByte) {
+        byte[] decoded = new byte[password.length];
+        for (int i = 0; i < password.length; i++) {
+            decoded[i] = (byte) (password[password.length - 1 - i] ^ passwordDecodeByte);
+        }
+        return new String(decoded, StandardCharsets.ISO_8859_1).stripTrailing();
     }
 
     /**
@@ -154,7 +164,7 @@ public class CpmPlusPassword implements CpmEntry {
 
     @Override
     public String toString() {
-        return "'" + getFileName() + "'; mode=" + Integer.toHexString(mode) + "; passwordByte=" +
-                Integer.toHexString(passwordDecodeByte) + "; password='" + passwordString + "'";
+        return "'" + getFileName() + "'; mode=" + Integer.toHexString(mode & 0xFF) + "; passwordByte=" +
+                Integer.toHexString(passwordDecodeByte & 0xFF) + "; password='" + passwordString + "'";
     }
 }

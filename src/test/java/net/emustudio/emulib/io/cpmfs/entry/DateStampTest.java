@@ -26,7 +26,7 @@ public class DateStampTest {
     @Test
     public void testDateTimeDays1IsJan1_1978() {
         DateStamp ds = new DateStamp(1, 0, 0);
-        assertEquals(LocalDateTime.of(1978, 1, 2, 0, 0), ds.dateTime);
+        assertEquals(LocalDateTime.of(1978, 1, 1, 0, 0), ds.dateTime);
     }
 
     @Test
@@ -35,7 +35,7 @@ public class DateStampTest {
         assertEquals(365, ds.days);
         assertEquals(14, ds.hour);
         assertEquals(30, ds.minute);
-        assertEquals(LocalDateTime.of(1979, 1, 1, 14, 30), ds.dateTime);
+        assertEquals(LocalDateTime.of(1978, 12, 31, 14, 30), ds.dateTime);
     }
 
     @Test
@@ -57,9 +57,24 @@ public class DateStampTest {
 
     @Test
     public void testToStringReturnsDateTime() {
-        DateStamp ds = new DateStamp(0, 0, 0);
+        DateStamp ds = new DateStamp(1, 0, 0);
         assertNotNull(ds.toString());
         assertTrue(ds.toString().contains("1978"));
     }
-}
 
+    @Test
+    public void testDay8036IsJan1_2000() {
+        assertEquals(LocalDateTime.of(2000, 1, 1, 0, 0), new DateStamp(8036, 0, 0).dateTime);
+    }
+
+    @Test
+    public void testNowReadsBackAsToday() {
+        LocalDate before = LocalDate.now();
+        DateStamp now = DateStamp.now();
+        LocalDate after = LocalDate.now();
+
+        LocalDate date = now.dateTime.toLocalDate();
+        assertFalse(date.isBefore(before));
+        assertFalse(date.isAfter(after));
+    }
+}

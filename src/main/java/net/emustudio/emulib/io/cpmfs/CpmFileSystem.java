@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.text.Format;
-import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -474,8 +473,8 @@ public class CpmFileSystem {
      * modification stamps of the slot are set to now; the access stamp is left empty, since the file has not been
      * read. {@link DateFormat#NATIVE} keeps only the day of the creation stamp.
      * <p>
-     * The SFCB is decoded and encoded as a whole, so in {@link DateFormat#NATIVE2} the CP/M 3 password mode bytes of
-     * the other two slots are reset to 0.
+     * In {@link DateFormat#NATIVE2}, the CP/M 3 password modes of the other two slots are kept. The new entry gets
+     * mode 0, because a new file has no password entry yet.
      *
      * @param directorySector the directory record
      * @param entryIndex      index of the new entry in the record, 0–2
@@ -493,6 +492,7 @@ public class CpmFileSystem {
 
         // Read existing SFCB or create an empty one
         DateStamp[][] stamps;
+        byte[] passwordModes = new byte[3];
         directorySector.position(sfcbOffset);
         int sfcbStatus = directorySector.get(sfcbOffset) & 0xFF;
         if (sfcbStatus == CpmNativeDate.STATUS_DATESTAMP) {
@@ -501,6 +501,7 @@ public class CpmFileSystem {
             directorySector.get(sfcbBytes);
             CpmNativeDate existing = CpmNativeDate.fromEntry(ByteBuffer.wrap(sfcbBytes), cpmFormat.dateFormat);
             stamps = existing.datestamps;
+            passwordModes = getPasswordModes(existing);
         } else {
             DateStamp[] empty = {DateStamp.EMPTY, DateStamp.EMPTY, DateStamp.EMPTY};
             stamps = new DateStamp[][]{
@@ -518,9 +519,10 @@ public class CpmFileSystem {
             // NATIVE2: create = date+time (4 bytes), modify = date+time (4 bytes), no access
             stamps[entryIndex] = new DateStamp[]{now, now, DateStamp.EMPTY};
         }
+        passwordModes[entryIndex] = 0;
 
         // Write SFCB back
-        CpmNativeDate sfcb = new CpmNativeDate(stamps[0], stamps[1], stamps[2], cpmFormat.dateFormat);
+        CpmNativeDate sfcb = new CpmNativeDate(stamps[0], stamps[1], stamps[2], passwordModes, cpmFormat.dateFormat);
         ByteBuffer sfcbEntry = sfcb.toEntry();
         directorySector.position(sfcbOffset);
         directorySector.put(sfcbEntry);
@@ -604,8 +606,8 @@ public class CpmFileSystem {
     }
 
     /**
-     * Clears the SFCB stamps of removed entries, so that a file written later into the same entry does not show
-     * the stamps of the removed one. Records without an SFCB are left as they are.
+     * Clears the SFCB stamps and password modes of removed entries, so that a file written later into the same
+     * entry does not inherit them. Records without an SFCB are left as they are.
      *
      * @param entryList    the 4 entries of a directory record
      * @param removedSlots which of the entries 0–2 were removed
@@ -635,15 +637,17 @@ public class CpmFileSystem {
         sfcbBuffer.get(sfcbBytes);
         CpmNativeDate existing = CpmNativeDate.fromEntry(ByteBuffer.wrap(sfcbBytes), cpmFormat.dateFormat);
         DateStamp[][] stamps = existing.datestamps;
+        byte[] passwordModes = getPasswordModes(existing);
 
         DateStamp[] emptySlot = {DateStamp.EMPTY, DateStamp.EMPTY, DateStamp.EMPTY};
         for (int j = 0; j < removedSlots.length; j++) {
             if (removedSlots[j]) {
                 stamps[j] = emptySlot.clone();
+                passwordModes[j] = 0;
             }
         }
 
-        CpmNativeDate sfcb = new CpmNativeDate(stamps[0], stamps[1], stamps[2], cpmFormat.dateFormat);
+        CpmNativeDate sfcb = new CpmNativeDate(stamps[0], stamps[1], stamps[2], passwordModes, cpmFormat.dateFormat);
         ByteBuffer newSfcbEntry = sfcb.toEntry();
         sfcbBuffer.position(0);
         sfcbBuffer.put(newSfcbEntry);
@@ -652,12 +656,21 @@ public class CpmFileSystem {
         entryList.set(3, sfcbBuffer);
     }
 
+    private static byte[] getPasswordModes(CpmNativeDate sfcb) {
+        byte[] passwordModes = new byte[3];
+        for (int slot = 0; slot < passwordModes.length; slot++) {
+            passwordModes[slot] = sfcb.getPasswordMode(slot);
+        }
+        return passwordModes;
+    }
+
     /**
      * Lists file timestamps for {@link DateFormat#NATIVE} and {@link DateFormat#NATIVE2} disks.
      * <p>
      * Walks the directory and pairs each SFCB (status {@code 21h}) with the three entries before it. Only entries
      * of user areas 0–15 with EX = 0 are listed, so a file normally appears once, with the stamps of its first
-     * entry. Each line holds the file name and the creation, modification and access stamps.
+     * entry. Each line holds the file name and the creation, modification and access stamps. A missing stamp (day 0)
+     * is shown as blanks, such as the access stamp in {@link DateFormat#NATIVE2}.
      *
      * @return one line per file, or an empty list if the format has no such timestamps
      * @throws UncheckedIOException if the image cannot be read
@@ -687,9 +700,9 @@ public class CpmFileSystem {
                             CpmFile prev = previousFiles.get(j);
                             if ((prev.status & 0xFF) <= MAX_USER_NUMBER && prev.ex == 0) {
                                 String dates =
-                                        dformat(datestamps[j][CREATE].dateTime) +
-                                                " | " + dformat(datestamps[j][MODIFY].dateTime) +
-                                                " | " + dformat(datestamps[j][ACCESS].dateTime);
+                                        dformat(datestamps[j][CREATE]) +
+                                                " | " + dformat(datestamps[j][MODIFY]) +
+                                                " | " + dformat(datestamps[j][ACCESS]);
 
                                 sb.add(String.format("%12s : %s", prev.getFileName(), dates));
                             }
@@ -702,8 +715,9 @@ public class CpmFileSystem {
                 .collect(Collectors.toList());
     }
 
-    private String dformat(LocalDateTime time) {
-        return format.format(time).replace("AM", "a").replace("PM", "p");
+    private static String dformat(DateStamp stamp) {
+        String formatted = format.format(stamp.dateTime).replace("AM", "a").replace("PM", "p");
+        return (stamp.days == 0) ? " ".repeat(formatted.length()) : formatted;
     }
 
     /**

@@ -138,5 +138,45 @@ public class CpmFileSystemTimestampTest {
         boolean keepFound = dates.stream().anyMatch(d -> d.contains("KEEP.TXT"));
         assertTrue("KEEP.TXT timestamp should still be present", keepFound);
     }
-}
 
+    // Directory starts at track 2: 2 tracks * 16 sectors * 128 bytes
+    private static final int DIRECTORY_OFFSET = 2 * 16 * 128;
+    private static final int FIRST_SFCB_P1 = DIRECTORY_OFFSET + 3 * 32 + 9;
+
+    private byte readImageByte(int offset) throws IOException {
+        return java.nio.file.Files.readAllBytes(imageFile)[offset];
+    }
+
+    private void writeImageByte(int offset, byte value) throws IOException {
+        byte[] image = java.nio.file.Files.readAllBytes(imageFile);
+        image[offset] = value;
+        java.nio.file.Files.write(imageFile, image);
+    }
+
+    @Test
+    public void testWriteAndRemoveKeepPasswordModeOfOtherEntries() throws IOException {
+        openFs().writeFile("F1.TXT", "one");
+        assertEquals('F', readImageByte(DIRECTORY_OFFSET + 1));
+        writeImageByte(FIRST_SFCB_P1, (byte) 0x80);
+
+        CpmFileSystem fs = openFs();
+        fs.writeFile("F2.TXT", "two");
+        assertEquals((byte) 0x80, readImageByte(FIRST_SFCB_P1));
+
+        fs.removeFile("F2.TXT");
+        assertEquals((byte) 0x80, readImageByte(FIRST_SFCB_P1));
+
+        fs.removeFile("F1.TXT");
+        assertEquals(0, readImageByte(FIRST_SFCB_P1));
+    }
+
+    @Test
+    public void testMissingStampIsListedAsBlank() throws IOException {
+        CpmFileSystem fs = openFs();
+        fs.writeFile("NEW.TXT", "content");
+
+        String[] parts = fs.listNativeDates().get(0).split("\\|");
+        assertEquals(3, parts.length);
+        assertTrue("NATIVE2 has no access stamp: '" + parts[2] + "'", parts[2].trim().isEmpty());
+    }
+}

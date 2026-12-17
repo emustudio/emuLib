@@ -162,5 +162,22 @@ public class CpmNativeDateTest {
         buf.flip();
         CpmNativeDate.fromEntry(buf, DateFormat.NOT_USED);
     }
-}
 
+    @Test
+    public void testNative2KeepsPasswordModes() {
+        ByteBuffer original = makeNative2Entry(500, 600, 700);
+        original.put(9, (byte) 0x80);
+        original.put(19, (byte) 0x40);
+        original.put(29, (byte) 0x20);
+
+        CpmNativeDate nd = CpmNativeDate.fromEntry(original, DateFormat.NATIVE2);
+        assertEquals((byte) 0x80, nd.getPasswordMode(0));
+        assertEquals((byte) 0x40, nd.getPasswordMode(1));
+        assertEquals((byte) 0x20, nd.getPasswordMode(2));
+
+        ByteBuffer serialized = nd.toEntry();
+        assertEquals((byte) 0x80, serialized.get(9));
+        assertEquals((byte) 0x40, serialized.get(19));
+        assertEquals((byte) 0x20, serialized.get(29));
+    }
+}
