@@ -10,7 +10,7 @@ import java.nio.ByteBuffer;
 import static net.emustudio.emulib.Numbers.bin2bcd;
 import static net.emustudio.emulib.io.cpmfs.entry.CpmFile.ENTRY_SIZE;
 import static net.emustudio.emulib.io.cpmfs.entry.CpmNativeDate.*;
-import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.*;
 
 public class CpmNativeDateTest {
 
@@ -162,5 +162,58 @@ public class CpmNativeDateTest {
         buf.flip();
         CpmNativeDate.fromEntry(buf, DateFormat.NOT_USED);
     }
-}
 
+    @Test
+    public void testNative2KeepsPasswordModes() {
+        ByteBuffer original = makeNative2Entry(500, 600, 700);
+        original.put(9, (byte) 0x80);
+        original.put(19, (byte) 0x40);
+        original.put(29, (byte) 0x20);
+
+        CpmNativeDate nd = CpmNativeDate.fromEntry(original, DateFormat.NATIVE2);
+        assertEquals((byte) 0x80, nd.getPasswordMode(0));
+        assertEquals((byte) 0x40, nd.getPasswordMode(1));
+        assertEquals((byte) 0x20, nd.getPasswordMode(2));
+
+        ByteBuffer serialized = nd.toEntry();
+        assertEquals((byte) 0x80, serialized.get(9));
+        assertEquals((byte) 0x40, serialized.get(19));
+        assertEquals((byte) 0x20, serialized.get(29));
+    }
+
+    @Test
+    public void testNativeIgnoresPasswordModes() {
+        DateStamp[] stamps = {DateStamp.EMPTY, DateStamp.EMPTY, DateStamp.EMPTY};
+
+        CpmNativeDate nd = new CpmNativeDate(stamps, stamps, stamps, new byte[]{1, 2, 3}, DateFormat.NATIVE);
+
+        for (int slot = 0; slot < 3; slot++) {
+            assertEquals(0, nd.getPasswordMode(slot));
+            assertEquals(0, CpmNativeDate.fromEntry(nd.toEntry(), DateFormat.NATIVE).getPasswordMode(slot));
+        }
+    }
+
+    @Test
+    public void testNativeEntryWithInvalidStampsRoundTrips() {
+        ByteBuffer original = makeNativeEntry(100, 200, 300);
+        original.put(6, (byte) 0xFF).put(7, (byte) 0x1A); // modify hour and minute of slot 0
+
+        CpmNativeDate nd = CpmNativeDate.fromEntry(original.duplicate(), DateFormat.NATIVE);
+
+        assertFalse(nd.datestamps[0][MODIFY].isValid());
+        assertTrue(nd.datestamps[1][MODIFY].isValid());
+        assertEquals(original, nd.toEntry());
+    }
+
+    @Test
+    public void testNative2EntryWithInvalidStampsRoundTrips() {
+        ByteBuffer original = makeNative2Entry(100, 200, 300);
+        original.put(3, (byte) 0x25).put(8, (byte) 0x1A); // create hour and modify minute of slot 0
+
+        CpmNativeDate nd = CpmNativeDate.fromEntry(original.duplicate(), DateFormat.NATIVE2);
+
+        assertFalse(nd.datestamps[0][CREATE].isValid());
+        assertFalse(nd.datestamps[0][MODIFY].isValid());
+        assertEquals(original, nd.toEntry());
+    }
+}

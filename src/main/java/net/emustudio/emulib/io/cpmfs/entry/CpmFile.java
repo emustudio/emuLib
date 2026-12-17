@@ -5,6 +5,7 @@ package net.emustudio.emulib.io.cpmfs.entry;
 import javax.annotation.concurrent.Immutable;
 import java.nio.ByteBuffer;
 import java.util.*;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -81,16 +82,8 @@ public class CpmFile implements CpmEntry {
     public final static int ENTRY_SIZE = 32;
     /** Number of Al bytes in an entry. */
     public final static int RAW_BLOCK_POINTERS_COUNT = 16;
-    // Characters that cpm(5) does not allow in file names
-    private final static String INVALID_CHARS_REGEX = "[<>.,;:=?*\\[\\]]";
-
-    // Disabled alternative for numberOfRecords, from
-    // http://www.sydneysmith.com/wordpress/2261/what-is-in-a-cp-m-file-control-block/
-    // With 2 KB blocks and one-byte pointers, 16 pointers address 32 KB, but a logical extent is 16 KB. A format
-    // can then either use only 8 pointers per entry (EXM = 0, EX counts 0, 1, 2, ...), or use all 16 pointers
-    // (EXM = 1) and let the lowest bit of EX tell whether the second logical extent is used. The standard formula
-    // (EX & EXM) * 128 + RC handles both cases, so this switch stays off.
-    private final static boolean USE_EX_LSB = false;
+    // Characters that cpm(5) does not allow in the name or the extension
+    private final static Pattern INVALID_CHARS = Pattern.compile("[<>.,;:=?*\\[\\]]");
 
     /**
      * Status byte: the user number, 0–15 (0–31 on some systems), or {@code E5h} for a deleted entry.
@@ -128,7 +121,10 @@ public class CpmFile implements CpmEntry {
      * {@link net.emustudio.emulib.io.cpmfs.CpmFormat#bcInterpretsAsUnused}).
      */
     public final byte bc;
-    /** Number of records in this entry, {@code (EX & EXM) * 128 + RC}. */
+    /**
+     * Number of records in this entry, {@code (EX & EXM) * 128 + RC}. An entry holds up to EXM + 1 logical extents;
+     * the low bits of EX ({@code EX & EXM}) count the full ones before the last, which has RC records.
+     */
     public final int numberOfRecords;
     /** The 16 raw Al bytes. Whether they hold one-byte or two-byte block pointers depends on the format. */
     public final List<Byte> al;
@@ -147,18 +143,16 @@ public class CpmFile implements CpmEntry {
      * @param bc           bytes used in the last record (Bc)
      * @param rc           records in the last logical extent (Rc)
      * @param al           the 16 raw Al bytes
-     * @throws IllegalArgumentException if the name is one of the characters that cpm(5) forbids
+     * @throws IllegalArgumentException if the name is not valid, see {@link #checkFileName(String)}
      */
     public CpmFile(byte status, String fileName, int flags, int extentNumber, byte exm, byte bc, byte rc, List<Byte> al) {
-        if (fileName.matches(INVALID_CHARS_REGEX)) {
-            // https://linux.die.net/man/5/cpm
-            throw new IllegalArgumentException("File name contains invalid chars!");
-        }
-
         this.al = Collections.unmodifiableList(Objects.requireNonNull(al));
+        checkFileName(fileName);
         int lastDot = fileName.lastIndexOf('.');
-        this.fileName = fileName.substring(0, (lastDot == -1) ? fileName.length() : lastDot).toUpperCase(Locale.ENGLISH);
-        this.fileExt = (lastDot == -1) ? "" : fileName.substring(lastDot + 1).toUpperCase(Locale.ENGLISH);
+        String name = fileName.substring(0, (lastDot == -1) ? fileName.length() : lastDot);
+        String ext = (lastDot == -1) ? "" : fileName.substring(lastDot + 1);
+        this.fileName = name.toUpperCase(Locale.ENGLISH);
+        this.fileExt = ext.toUpperCase(Locale.ENGLISH);
 
         this.ex = (byte) (extentNumber & 0x1F);
         this.s2 = (byte) ((extentNumber >> 5) & 0x3F);
@@ -169,15 +163,45 @@ public class CpmFile implements CpmEntry {
         this.entryNumber = ((32 * s2) + ex) / (exm + 1);
         this.bc = bc;
         this.rc = rc;
-        this.numberOfRecords = USE_EX_LSB ? (((ex & 1) << 8) + (rc & 0xFF)) : ((ex & exm) * 128 + (rc & 0xFF));
+        this.numberOfRecords = (ex & exm) * 128 + (rc & 0xFF);
     }
 
+    /**
+     * Checks that a file name can be written to a directory entry.
+     * <p>
+     * An entry has 8 bytes for the name and 3 for the extension, padded with spaces. A longer name or extension
+     * would be cut or would run into the next field, so it is rejected rather than changed. The characters
+     * {@code < > . , ; : = ? * [ ]} are rejected as well, because cpm(5) forbids them: the CP/M command processor
+     * reads them as delimiters or wildcards and could not reach the file. The dot before the extension is allowed.
+     * <p>
+     * The name must not be empty or start with a space. A blank first character in the name field marks a broken
+     * entry for {@link net.emustudio.emulib.io.cpmfs.CpmFileSystem#validateDirectory()}, which accepts such names
+     * only for empty files found on existing Altair images, so a file written under such a name would make the image
+     * look invalid.
+     *
+     * @param fileName file name with an optional extension, such as {@code FILE.COM}
+     * @throws IllegalArgumentException if the name is empty or starts with a space, if the name or the extension is
+     *                                  too long, or if it has a forbidden character
+     * @see <a href="https://manpages.debian.org/testing/cpmtools/cpm.5.en.html">cpm(5) – directory entries</a>
+     */
+    public static void checkFileName(String fileName) {
+        int lastDot = fileName.lastIndexOf('.');
+        String name = fileName.substring(0, (lastDot == -1) ? fileName.length() : lastDot);
+        String ext = (lastDot == -1) ? "" : fileName.substring(lastDot + 1);
+        if (name.isEmpty() || name.charAt(0) == ' ') {
+            throw new IllegalArgumentException("File name must not be empty or start with a space: '" + fileName + "'");
+        }
+        if (name.length() > 8 || ext.length() > 3) {
+            throw new IllegalArgumentException("File name must have up to 8 characters and an extension of up to 3: " + fileName);
+        }
+        if (INVALID_CHARS.matcher(name).find() || INVALID_CHARS.matcher(ext).find()) {
+            throw new IllegalArgumentException("File name contains invalid chars: " + fileName);
+        }
+    }
+
+    // Names read from the disk are not checked, so that a listing does not fail on an entry written by another tool
     private CpmFile(byte status, String fileName, String fileExt, int flags,
                     byte ex, byte s2, byte exm, byte bc, byte rc, List<Byte> al) {
-        if (fileName.matches(INVALID_CHARS_REGEX) || fileExt.matches(INVALID_CHARS_REGEX)) {
-            // https://linux.die.net/man/5/cpm
-            throw new IllegalArgumentException("File name contains invalid chars!");
-        }
         this.al = Collections.unmodifiableList(Objects.requireNonNull(al));
 
         this.status = status;
@@ -192,7 +216,7 @@ public class CpmFile implements CpmEntry {
 
         this.bc = bc;
         this.rc = rc;
-        this.numberOfRecords = USE_EX_LSB ? (((ex & 1) << 8) + (rc & 0xFF)) : ((ex & exm) * 128 + (rc & 0xFF));
+        this.numberOfRecords = (ex & exm) * 128 + (rc & 0xFF);
     }
 
     /**

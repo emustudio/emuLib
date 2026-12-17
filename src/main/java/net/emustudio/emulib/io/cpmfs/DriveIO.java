@@ -141,6 +141,7 @@ public class DriveIO implements AutoCloseable {
      * <p>
      * Reads the raw sector at the position and extracts the record using
      * {@link SectorOps#toRecord(ByteBuffer, Position)}. In staged mode, a staged sector is read instead of the file.
+     * The returned record never shares bytes with a staged sector, so changing it does not change a pending write.
      * Checksums and headers are not verified.
      *
      * @param position track and logical sector of the record
@@ -150,7 +151,7 @@ public class DriveIO implements AutoCloseable {
     public ByteBuffer readRecord(Position position) throws IOException {
         long offset = cpmFormat.positionToOffset(position);
         ByteBuffer staged = pendingWrites == null ? null : pendingWrites.get(offset);
-        ByteBuffer sector = staged == null ? readBytes(offset, cpmFormat.sectorSize) : staged.duplicate();
+        ByteBuffer sector = staged == null ? readBytes(offset, cpmFormat.sectorSize) : copy(staged);
         return sectorOps.toRecord(sector, position);
     }
 
@@ -159,9 +160,11 @@ public class DriveIO implements AutoCloseable {
      * <p>
      * The record is encoded into a raw sector using {@link SectorOps#toSector(ByteBuffer, Position, int)}. The
      * encoder also receives the translated sector number from the format's skew table, because some layouts store
-     * it in the sector header.
+     * it in the sector header. A sector shorter than {@link CpmFormat#sectorSize}, such as the last record of a file
+     * from {@link SectorOps#DUMMY}, is filled up with zeros, so no stale bytes of an earlier file stay after it.
      * <p>
-     * In staged mode, a record equal to the current record at the position is not written. Encoding rebuilds the
+     * In staged mode, the sector is copied, so the caller can reuse {@code data} before {@link #commit()}. A record
+     * equal to the current record at the position is not written. Encoding rebuilds the
      * whole sector header, so rewriting an unchanged record could replace header bytes written by the guest BIOS.
      * Skipping it also keeps {@link #commit()} limited to sectors that really change.
      *
@@ -175,11 +178,19 @@ public class DriveIO implements AutoCloseable {
                 && readRecord(position).equals(data)) return;
         int translatedSector = cpmFormat.sectorSkewTable[position.sector];
         ByteBuffer sector = sectorOps.toSector(data.duplicate(), position, translatedSector);
+        if (sector.remaining() < cpmFormat.sectorSize) {
+            sector = ByteBuffer.allocate(cpmFormat.sectorSize).put(sector).rewind();
+        }
         if (pendingWrites == null) {
             writeBytes(offset, sector);
         } else {
-            pendingWrites.put(offset, sector);
+            pendingWrites.put(offset, copy(sector));
         }
+    }
+
+    // DUMMY sector ops return a view of the record, so a staged sector must not share bytes with the caller
+    private static ByteBuffer copy(ByteBuffer sector) {
+        return ByteBuffer.allocate(sector.remaining()).put(sector.duplicate()).flip();
     }
 
     /**

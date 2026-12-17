@@ -3,6 +3,8 @@
 package net.emustudio.emulib.io.cpmfs;
 
 import net.emustudio.emulib.io.cpmfs.entry.CpmFile;
+import net.emustudio.emulib.io.cpmfs.entry.CpmPlusDiscLabel;
+import net.emustudio.emulib.io.cpmfs.entry.DateStamp;
 import net.emustudio.emulib.io.cpmfs.sectorops.SectorOps;
 import org.junit.Before;
 import org.junit.Rule;
@@ -10,6 +12,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
@@ -253,5 +256,94 @@ public class CpmFileSystemTest {
         String read = fs.readFile("NEW.TXT");
         assertTrue(read.startsWith("new data"));
     }
-}
 
+    // Directory starts at track 2: 2 tracks * 16 sectors * 128 bytes
+    private static final int DIRECTORY_OFFSET = 2 * 16 * 128;
+    private static final int BC = 13;
+
+    @Test
+    public void testFullLastRecordIsWrittenWithBcZero() throws IOException {
+        CpmFileSystem fs = openFs();
+        fs.writeFileBytes("FULL.BIN", new byte[2 * CpmFormat.RECORD_SIZE]);
+
+        assertEquals(0, Files.readAllBytes(imageFile)[DIRECTORY_OFFSET + BC]);
+        assertEquals(2 * CpmFormat.RECORD_SIZE, fs.readFileBytes("FULL.BIN").length);
+    }
+
+    @Test
+    public void testOnlyLastEntryHasPartialBc() throws IOException {
+        CpmFileSystem fs = openFs();
+        fs.writeFileBytes("BIG.BIN", new byte[16 * 1024 + 10]);
+
+        byte[] image = Files.readAllBytes(imageFile);
+        assertEquals(0, image[DIRECTORY_OFFSET + BC]);
+        assertEquals(10, image[DIRECTORY_OFFSET + 32 + BC]);
+        assertEquals(16 * 1024 + 10, fs.readFileBytes("BIG.BIN").length);
+    }
+
+    @Test
+    public void testRemoveFileKeepsDiscLabelWithSameName() throws IOException {
+        openFs().writeFile("HELLO.TXT", "hello");
+        ByteBuffer label = new CpmPlusDiscLabel("HELLO   TXT", (byte) CpmPlusDiscLabel.MODE_LABEL_EXISTS,
+                (byte) 0, new byte[8], DateStamp.EMPTY, DateStamp.EMPTY).toEntry();
+        byte[] image = Files.readAllBytes(imageFile);
+        label.get(image, DIRECTORY_OFFSET + 32, 32);
+        Files.write(imageFile, image);
+
+        openFs().removeFile("HELLO.TXT");
+
+        image = Files.readAllBytes(imageFile);
+        assertEquals((byte) 0xE5, image[DIRECTORY_OFFSET]);
+        assertEquals(CpmPlusDiscLabel.STATUS_LABEL, image[DIRECTORY_OFFSET + 32]);
+    }
+
+    @Test
+    public void testWriteDoesNotUseEntriesAboveDrm() throws IOException {
+        // 2 KiB directory block holds 64 entries, but DRM allows only 32
+        DiskParameterBlock dpb = DiskParameterBlock.fromBSH(16, 16, 4, 59, 31, 0x80, 0, 2);
+        CpmFormat format = new CpmFormat("grouped", dpb, 128, 1, Collections.emptyList(),
+                SectorOps.DUMMY, false, DateFormat.NOT_USED);
+        Path image = folder.getRoot().toPath().resolve("grouped.dsk");
+        DriveIO.format(image, format);
+
+        try (DriveIO drive = new DriveIO(image, format, READ, WRITE)) {
+            CpmFileSystem fs = new CpmFileSystem(drive);
+            for (int i = 0; i <= dpb.drm; i++) {
+                fs.writeFile("F" + i + ".TXT", "a");
+            }
+
+            IOException error = assertThrows(IOException.class, () -> fs.writeFile("EXTRA.TXT", "a"));
+
+            assertEquals("No free space in directory", error.getMessage());
+            assertEquals(dpb.drm + 1, fs.listExistingFiles().count());
+        }
+    }
+
+    @Test
+    public void testReadRejectsNameInMoreUserAreas() throws IOException {
+        openFs().writeFile("DATA.TXT", "user 1");
+        byte[] image = Files.readAllBytes(imageFile);
+        image[DIRECTORY_OFFSET] = 1;
+        Files.write(imageFile, image);
+        CpmFileSystem fs = openFs();
+        fs.writeUserZeroFile("DATA.TXT", "user 0".getBytes());
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> fs.readFileBytes("DATA.TXT"));
+
+        assertEquals("File 'DATA.TXT' exists in user areas 0, 1; read it from one user area", error.getMessage());
+        assertEquals("user 0", new String(fs.readFileBytes(0, "DATA.TXT")));
+        assertEquals("user 1", new String(fs.readFileBytes(1, "DATA.TXT")));
+    }
+
+    @Test
+    public void testInvalidNameIsRejectedBeforeWriting() throws IOException {
+        CpmFileSystem fs = openFs();
+        byte[] before = Files.readAllBytes(imageFile);
+
+        assertThrows(IllegalArgumentException.class, () -> fs.writeFileBytes("ABCDEFGHI.TXT", new byte[10]));
+        assertThrows(IllegalArgumentException.class, () -> fs.writeFileBytes("ABC.TEXT", new byte[10]));
+        assertThrows(IllegalArgumentException.class, () -> fs.writeFileBytes(".", new byte[10]));
+
+        assertArrayEquals(before, Files.readAllBytes(imageFile));
+    }
+}

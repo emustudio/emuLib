@@ -3,14 +3,22 @@
 package net.emustudio.emulib.io.cpmfs;
 
 import net.emustudio.emulib.io.cpmfs.sectorops.SectorOps;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.*;
 
 public class CpmFormatTest {
+
+    @Rule
+    public TemporaryFolder folder = new TemporaryFolder();
 
     // CP/M 1.4 SIMH: bsh=3, dsm=242, drm=63, al0=0xC0, al1=0, ofs=2, spt=26
     private CpmFormat makeCpm1Format() {
@@ -165,5 +173,14 @@ public class CpmFormatTest {
     public void testEntriesPerRecord() {
         assertEquals(4, CpmFormat.ENTRIES_PER_RECORD); // 128 / 32 = 4
     }
-}
 
+    @Test
+    public void testLoadRejectsUnknownSectorOps() throws IOException {
+        Path file = folder.newFile("formats.toml").toPath();
+        Files.writeString(file, "[[format]]\nid = 'typo'\nsectorSize = 137\nsectorOps = 'altair-floppy-mtis'\n"
+                + "[format.dpb]\ndriveSpt = 32\nspt = 32\nbsh = 3\ndsm = 254\ndrm = 255\nal0 = 0xFF\nal1 = 0\nofs = 6\n");
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> CpmFormat.load(file));
+        assertTrue(e.getCause().getMessage(), e.getCause().getMessage().contains("altair-floppy-mtis"));
+    }
+}

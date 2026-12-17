@@ -102,5 +102,15 @@ public class CpmPlusDiscLabelTest {
         entry.flip();
         CpmPlusDiscLabel.fromEntry(entry);
     }
-}
 
+    @Test
+    public void testInvalidStampsRoundTrip() {
+        ByteBuffer original = new CpmPlusDiscLabel("LABEL", (byte) MODE_LABEL_EXISTS, (byte) 0, new byte[8],
+                DateStamp.EMPTY, DateStamp.EMPTY).toEntry();
+        original.put(26, (byte) 0x25).put(27, (byte) 0x1A); // creation hour and minute
+
+        CpmPlusDiscLabel label = CpmPlusDiscLabel.fromEntry(original.duplicate());
+
+        assertEquals(original, label.toEntry());
+    }
+}

@@ -7,9 +7,13 @@ import org.junit.Test;
 import java.nio.ByteBuffer;
 
 import static net.emustudio.emulib.io.cpmfs.entry.CpmFile.ENTRY_SIZE;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 public class CpmPlusPasswordTest {
+    // "ABC     ": decode byte = sum of the 8 bytes = 66h; each byte XOR 66h, stored backwards
+    private static final byte[] ENCODED_ABC = {0x46, 0x46, 0x46, 0x46, 0x46, 0x25, 0x24, 0x27};
 
     @Test
     public void testFromEntryParsesAll() {
@@ -17,18 +21,19 @@ public class CpmPlusPasswordTest {
         entry.put((byte) 0x10); // status (user 0 + 16)
         entry.put("HELLO   COM".getBytes()); // 11 bytes
         entry.put((byte) 0xE0); // mode (read+write+delete)
-        entry.put((byte) 0x55); // password decode byte
+        entry.put((byte) 0x66); // password decode byte
         entry.put((byte) 0); // reserved
         entry.put((byte) 0); // reserved
-        entry.put("MYPASSWD".getBytes()); // 8 bytes
+        entry.put(ENCODED_ABC); // 8 bytes
         entry.flip();
 
         CpmPlusPassword pw = CpmPlusPassword.fromEntry(entry);
         assertEquals(0x10, pw.status);
         assertEquals("HELLO.COM", pw.getFileName());
         assertEquals((byte) 0xE0, pw.mode);
-        assertEquals((byte) 0x55, pw.passwordDecodeByte);
-        assertEquals("MYPASSWD", pw.passwordString);
+        assertEquals((byte) 0x66, pw.passwordDecodeByte);
+        assertArrayEquals(ENCODED_ABC, pw.password);
+        assertEquals("ABC", pw.passwordString);
     }
 
     @Test
@@ -57,5 +62,10 @@ public class CpmPlusPasswordTest {
         CpmPlusPassword parsed = CpmPlusPassword.fromEntry(entry);
         assertEquals("XYZ", parsed.fileExt.trim());
     }
-}
 
+    @Test
+    public void testToStringShowsDecodedPassword() {
+        CpmPlusPassword pw = new CpmPlusPassword((byte) 0x10, "HELLO   ", "COM", (byte) 0x80, (byte) 0x66, ENCODED_ABC);
+        assertTrue(pw.toString(), pw.toString().endsWith("mode=80; passwordByte=66; password='ABC'"));
+    }
+}
