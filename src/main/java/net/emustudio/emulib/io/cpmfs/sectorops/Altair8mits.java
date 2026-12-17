@@ -10,13 +10,14 @@ import java.nio.ByteBuffer;
 import static net.emustudio.emulib.io.cpmfs.CpmFormat.RECORD_SIZE;
 
 /**
- * 137-byte Altair 8" floppy sectors as used by the CP/M 2.2 BIOS of the SIMH AltairZ80 simulator, such as
- * {@code cpm2.dsk} from Peter Schorn's CP/M 2.2 package.
+ * 137-byte Altair 8" floppy sectors as used by the CP/M 2.2 BIOS of the original SIMH Altair simulator, such as
+ * {@code altcpm.dsk} from the SIMH Altair software kit.
  * <p>
  * The Altair 88-DCDD controller transfers every byte of a 137-byte hard-sectored sector to software, so each CP/M
  * BIOS for the Altair chose its own sector layout. The SIMH BIOS keeps the record at bytes 3–130 on every track and
- * ignores the other bytes: in {@code cpm2.dsk} they hold {@code E5h} format filler or leftover buffer contents, with
- * no valid track number or checksum. {@link #toRecord(ByteBuffer, Position)} therefore reads only bytes 3–130.
+ * does not check the other bytes. In {@code altcpm.dsk}, data-track sectors hold track | {@code 80h} in byte 0, but
+ * the other bytes are leftover buffer contents, with no stop byte or valid checksum.
+ * {@link #toRecord(ByteBuffer, Position)} therefore reads only bytes 3–130.
  * <p>
  * When writing, this class fills the other bytes in MITS style (byte offsets start at 0):
  * <table>
@@ -37,8 +38,9 @@ import static net.emustudio.emulib.io.cpmfs.CpmFormat.RECORD_SIZE;
  * offset 3; tracks 6–76 store it at offset 7, with the checksum at offset 4. {@link Altair8deramp} implements that
  * split for DeRamp CP/M 3 images.
  *
- * @see <a href="https://schorn.ch/altair_4.php">Peter Schorn: Altair operating systems for SIMH (CP/M 2.2 package)</a>
- * @see <a href="https://github.com/open-simh/simh/blob/master/AltairZ80/altairz80_dsk.c">SIMH AltairZ80 disk
+ * @see <a href="https://simh.trailing-edge.com/software.html">SIMH software kits ("CP/M and DOS for the MITS Altair
+ * 8800", {@code ceoaltair.zip})</a>
+ * @see <a href="https://github.com/open-simh/simh/blob/master/ALTAIR/altair_dsk.c">SIMH Altair 88-DCDD
  * controller</a>
  * @see <a href="https://deramp.com/downloads/altair/software/utilities/floppy_disk/ACOPY.ASM">ACOPY.ASM
  * (M. Eberhard), "DISK FORMATS": MITS 8" and minidisk sector layouts</a>
