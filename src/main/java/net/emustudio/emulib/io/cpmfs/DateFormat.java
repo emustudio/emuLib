@@ -65,6 +65,9 @@ public enum DateFormat {
      * <p>
      * This package does not read or write these stamps. It only keeps entry 0 of every directory record free of new
      * files, so that the {@code !!!TIME&.DAT} entry is never overwritten.
+     *
+     * @see <a href="https://manpages.debian.org/testing/cpmtools/cpm.5.en.html#DateStamper_time_stamps">cpm(5),
+     * "DateStamper time stamps"</a>
      */
     DATE_STAMPER
 }

@@ -42,11 +42,18 @@ import static net.emustudio.emulib.io.cpmfs.CpmFormat.RECORD_SIZE;
  *     <td>135</td>
  *   </tr>
  * </table>
- * The checksum is the low byte of the sum of the 128 record bytes. Unlisted bytes are 0.
+ * The checksum is the low byte of the sum of the 128 record bytes. Unlisted bytes are 0. As with the 8" layout,
+ * the BIOS checks the track number, stop byte and checksum when reading; this class does not.
+ * <p>
+ * The system/data boundary is track 4 because the BIOS defines {@code DATATRK equ 4}, matching its 4 reserved
+ * tracks. The generic MITS description in ACOPY.ASM lists tracks 0–5 as system tracks on CP/M minidisks, which does
+ * not apply to these images.
  * <p>
  * Unlike the 8" layout, there is no extra skew below CP/M: the sector from the skew table (interleave 2 in emuStudio's
  * {@code cpm2-altair-minidisk-deramp} profile) is the slot on the track, and data-track headers store it.
  *
+ * @see <a href="https://deramp.com/downloads/altair/software/utilities/floppy_disk/ACOPY.ASM">ACOPY.ASM
+ * (M. Eberhard), "DISK FORMATS": MITS 8" and minidisk sector layouts</a>
  * @see <a href="https://www.emustudio.net/documentation/user/altair8800/88-dcdd#sector-operations-sectorops">
  * 88-DCDD user documentation, "Sector operations"</a>
  */

@@ -42,8 +42,9 @@ import static net.emustudio.emulib.io.cpmfs.CpmFormat.RECORD_SIZE;
  *     <td>135</td>
  *   </tr>
  * </table>
- * The checksum is the low byte of the sum of the 128 record bytes. Bytes 1–2 of system tracks hold {@code 0100h},
- * which the MITS format defines as the end address of the boot loader. Unlisted bytes are 0.
+ * The checksum is the low byte of the sum of the 128 record bytes. In the MITS format, bytes 1–2 of system tracks
+ * hold the byte count of the boot file; the DeRamp BIOS always writes {@code 0100h} (little-endian). Unlisted bytes
+ * are 0. The BIOS checks the track number, stop byte and checksum when reading; this class does not.
  * <p>
  * On data tracks, the BIOS adds a second skew below the CP/M skew table: the translated sector {@code t} is stored
  * in slot {@code (t * 17) mod 32}, which is the MITS data-track interleave. On system tracks, which include the
@@ -54,6 +55,8 @@ import static net.emustudio.emulib.io.cpmfs.CpmFormat.RECORD_SIZE;
  * The format profile for these images sets EXM to 0 explicitly; see
  * {@link net.emustudio.emulib.io.cpmfs.DiskParameterBlock}.
  *
+ * @see <a href="https://deramp.com/downloads/altair/software/utilities/floppy_disk/ACOPY.ASM">ACOPY.ASM
+ * (M. Eberhard), "DISK FORMATS": MITS 8" and minidisk sector layouts</a>
  * @see <a href="https://retrocmp.de/hardware/altair-8800/altair-floppy.htm">Altair 8" floppy sector format</a>
  * @see <a href="https://www.emustudio.net/documentation/user/altair8800/88-dcdd#sector-operations-sectorops">
  * 88-DCDD user documentation, "Sector operations"</a>

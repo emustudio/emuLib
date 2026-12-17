@@ -10,14 +10,17 @@ import java.nio.ByteBuffer;
 import static net.emustudio.emulib.io.cpmfs.CpmFormat.RECORD_SIZE;
 
 /**
- * 137-byte Altair 8" floppy sector layout of the CP/M images for the SIMH AltairZ80 simulator, such as Peter Schorn's
- * {@code altcpm.dsk}.
+ * 137-byte Altair 8" floppy sectors as used by the CP/M 2.2 BIOS of the SIMH AltairZ80 simulator, such as
+ * {@code cpm2.dsk} from Peter Schorn's CP/M 2.2 package.
  * <p>
  * The Altair 88-DCDD controller transfers every byte of a 137-byte hard-sectored sector to software, so each CP/M
- * BIOS for the Altair chose its own sector layout. These images use one layout on all tracks (byte offsets start at
- * 0):
+ * BIOS for the Altair chose its own sector layout. The SIMH BIOS keeps the record at bytes 3–130 on every track and
+ * ignores the other bytes: in {@code cpm2.dsk} they hold {@code E5h} format filler or leftover buffer contents, with
+ * no valid track number or checksum. {@link #toRecord(ByteBuffer, Position)} therefore reads only bytes 3–130.
+ * <p>
+ * When writing, this class fills the other bytes in MITS style (byte offsets start at 0):
  * <table>
- *   <caption>SIMH Altair CP/M sector layout</caption>
+ *   <caption>Sector written by this class</caption>
  *   <tr><th>Byte</th><th>Content</th></tr>
  *   <tr><td>0</td><td>track number | {@code 80h}</td></tr>
  *   <tr><td>1</td><td>{@code (logical sector * 17) mod 32}</td></tr>
@@ -27,8 +30,8 @@ import static net.emustudio.emulib.io.cpmfs.CpmFormat.RECORD_SIZE;
  *   <tr><td>132</td><td>checksum: low byte of the sum of the 128 record bytes</td></tr>
  *   <tr><td>133–136</td><td>0</td></tr>
  * </table>
- * Byte 1 repeats the MITS data-track interleave of 17. With skew factor 17, as in emuStudio's {@code cpm2-simh}
- * profile, it equals the slot of the sector in the track.
+ * Byte 1 follows the MITS data-track header, which stores the sector skewed by 17. With skew factor 17, as in
+ * emuStudio's {@code cpm2-simh} profile, it equals the slot of the sector in the track.
  * <p>
  * The layout differs from the one used by MITS Disk BASIC and Altair DOS. There, only tracks 0–5 store the data at
  * offset 3; tracks 6–76 store it at offset 7, with the checksum at offset 4. {@link Altair8deramp} implements that
@@ -37,6 +40,8 @@ import static net.emustudio.emulib.io.cpmfs.CpmFormat.RECORD_SIZE;
  * @see <a href="https://schorn.ch/altair_4.php">Peter Schorn: Altair operating systems for SIMH (CP/M 2.2 package)</a>
  * @see <a href="https://github.com/open-simh/simh/blob/master/AltairZ80/altairz80_dsk.c">SIMH AltairZ80 disk
  * controller</a>
+ * @see <a href="https://deramp.com/downloads/altair/software/utilities/floppy_disk/ACOPY.ASM">ACOPY.ASM
+ * (M. Eberhard), "DISK FORMATS": MITS 8" and minidisk sector layouts</a>
  * @see <a href="https://retrocmp.de/hardware/altair-8800/altair-floppy.htm">Altair 8" floppy sector format</a>
  */
 @NotThreadSafe
