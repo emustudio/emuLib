@@ -169,7 +169,7 @@ Container_Boundary(emulib, "emuLib") {
     Component(applicationApi, "Application API", "application", "Host facade, context registry, execution state, live annotations, settings, UI contracts")
     Component(generalApi, "General API", "net.emustudio.emulib", "Bits, numbers, radix, locking, sleep, unchecked calls")
     Component(uiApi, "UI API", "ui", "Shared constants and reusable Swing components")
-    Component(ioApi, "I/O API", "io", "File loading, Intel HEX and tape formats")
+    Component(ioApi, "I/O API", "io", "File loading, Intel HEX, tape formats, and CP/M disk filesystems")
     Component(audioApi, "Audio API", "audio", "PCM sinks and sample playback")
     Component(recordingApi, "Recording API", "recording", "Video and audio recording")
   }
@@ -228,8 +228,8 @@ Rel(uiApi, applicationApi, "Implements UI extension types")
 | `Bits`, `Numbers`, `ReadWriteLockSupport`, `SleepUtils`, `Unchecked`
 
 | I/O API
-| `io`
-| `FileLoader`, `FileType`, `IntelHEX`, `TapeListener`
+| `io`, `io.cpmfs`
+| `FileLoader`, `FileType`, `IntelHEX`, `TapeListener`, `CpmFormat`, `DriveIO`, `CpmFileSystem`
 
 | Audio and recording APIs
 | `audio`, `recording`
@@ -255,6 +255,7 @@ application --> plugin : context and lifecycle types
 plugin --> application : injected host services
 plugin --> general : general-purpose types
 application --> general : general-purpose types
+io --> general : general-purpose types
 ui --> application : UI extension contracts
 @enduml
 ....
