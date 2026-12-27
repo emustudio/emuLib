@@ -105,6 +105,7 @@ signing {
 }
 
 test {
+  inputs.file('docs/plugins.adoc') // compiled by DocumentationExamplesTest
   systemProperty 'java.awt.headless', 'true'
   testLogging {
     events "passed", "skipped", "failed"
