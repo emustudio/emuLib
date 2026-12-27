@@ -2,15 +2,11 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin;
 
-import com.electronwill.nightconfig.core.UnmodifiableConfig;
-import com.electronwill.nightconfig.core.io.ParsingException;
-import com.electronwill.nightconfig.toml.TomlParser;
-import net.emustudio.emulib.application.plugins.ContextPool;
-import net.emustudio.emulib.plugin.annotations.PLUGIN_TYPE;
+import net.jcip.annotations.Immutable;
 
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.Reader;
+import java.io.InputStream;
+import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -18,237 +14,438 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.CodeSource;
 import java.util.ArrayList;
-import java.util.Enumeration;
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.jar.JarEntry;
+import java.util.function.Function;
 import java.util.jar.JarFile;
+import java.util.zip.ZipEntry;
 
-/** Metadata embedded in a plugin JAR. Reading it does not initialize the plugin. */
+/**
+ * Description of a plugin: what it is, how it can be connected, and which settings it has.
+ * <p>
+ * emuStudio reads it from the plugin JAR without loading any class of the plugin. The descriptor is a YAML 1.2 file
+ * {@value #RESOURCE}:
+ * <pre>{@code
+ * type: device                      # compiler, cpu, memory or device
+ * pluginClass: net.emustudio.plugins.device.mits88sio.DeviceImpl
+ * title: MITS 88-SIO
+ * version: 2.0.0                    # a version which looks like a number must be in quotes: "2.0"
+ * description: Serial interface board               # optional
+ * documentationUrl: https://www.emustudio.net/docs  # optional
+ * copyright: (c) Copyright 2006-2026, Peter Jakubčo # optional
+ * category: communication           # required for devices, not allowed for other types
+ *
+ * provides:                         # optional; contexts which the plugin registers in the context pool
+ *   - context: net.emustudio.emulib.plugin.device.DeviceContext
+ *     id: port-a                    # optional, "default" if missing
+ *     cellType: java.lang.Byte      # optional
+ *     label: Serial port            # optional
+ * requires:                         # optional; contexts which the plugin gets from the context pool
+ *   - context: net.emustudio.plugins.cpu.intel8080.api.Context8080
+ *     id: cpu                       # and the other keys as in "provides"
+ *     optional: true                # optional, false if missing
+ *
+ * settings:                         # optional
+ *   - name: input_file              # key in PluginSettings
+ *     label: Input file             # shown in the Settings dialog
+ *     type: file
+ *     extensions: [txt]             # optional; only for files, without a leading dot
+ *     default: "-"                  # optional; a plugin can treat "-" as the console
+ *   - name: baud_rate
+ *     label: Baud rate
+ *     type: integer
+ *     choices: [300, 1200, 9600]    # optional; the only allowed values
+ *     default: 9600
+ *   - name: rom_images
+ *     label: ROM images
+ *     type: list
+ *     itemType: file                # required for lists; any type but list
+ * }</pre>
+ * <ul>
+ *     <li>{@link Type}, {@link Category} and {@link PluginSetting.Type} list the values of {@code type},
+ *     {@code category} and the type of a setting. They are written in lower case.</li>
+ *     <li>For a list, {@code choices} and {@code extensions} apply to each item, and {@code default} is a list.</li>
+ *     <li>Dates and times have the ISO 8601 format, such as {@code 1975-01-31T23:59:59}.</li>
+ *     <li>The pair of {@code context} and {@code id} must be unique in {@code provides} and in {@code requires}, and
+ *     the names of settings must be unique.</li>
+ *     <li>Unknown keys are errors.</li>
+ * </ul>
+ */
+@Immutable
 public final class PluginDescriptor {
-    public static final String RESOURCE = "META-INF/emustudio/plugin.toml";
+    /**
+     * Location of the descriptor in the plugin JAR.
+     */
+    public static final String RESOURCE = "META-INF/emustudio/plugin.yaml";
 
-    public enum Category {
-        PERIPHERAL("Peripherals"),
-        CONTROLLER("Controllers"),
-        INTERCONNECT("Buses"),
-        COMPOSITE("Combined devices"),
-        OTHER("Other");
-
-        private final String label;
-
-        Category(String label) {
-            this.label = label;
-        }
-
-        public String label() {
-            return label;
-        }
-    }
-
-    private static final ClassValue<Optional<PluginDescriptor>> BY_CLASS = new ClassValue<>() {
+    private static final ClassValue<PluginDescriptor> BY_CLASS = new ClassValue<>() {
         @Override
-        protected Optional<PluginDescriptor> computeValue(Class<?> pluginClass) {
-            try {
-                CodeSource source = pluginClass.getProtectionDomain().getCodeSource();
-                if (source != null && "file".equals(source.getLocation().getProtocol())) {
-                    Path path = Path.of(source.getLocation().toURI());
-                    if (Files.isRegularFile(path)) {
-                        try (JarFile jar = new JarFile(path.toFile())) {
-                            return Optional.of(read(jar)).filter(d -> d.pluginClass().equals(pluginClass.getName()));
-                        }
-                    }
-                    // Development builds can put resources and classes in separate output directories.
-                    Enumeration<URL> resources = pluginClass.getClassLoader().getResources(RESOURCE);
-                    while (resources.hasMoreElements()) {
-                        URL resource = resources.nextElement();
-                        if ("file".equals(resource.getProtocol())) {
-                            try (Reader reader = new InputStreamReader(resource.openStream(), StandardCharsets.UTF_8)) {
-                                PluginDescriptor descriptor = parse(reader);
-                                if (descriptor.pluginClass().equals(pluginClass.getName())) {
-                                    return Optional.of(descriptor);
-                                }
-                            } catch (IOException ignored) {
-                                // This can be another plugin's descriptor on the development classpath.
-                            }
-                        }
-                    }
-                }
-            } catch (IOException | URISyntaxException ignored) {
-                // The application loader reports errors for packaged plugins.
-            }
-            return Optional.empty();
+        protected PluginDescriptor computeValue(Class<?> pluginClass) {
+            return find(pluginClass);
         }
     };
 
+    /**
+     * Type of a plugin.
+     */
+    public enum Type {
+        /**
+         * Implements {@link net.emustudio.emulib.plugin.compiler.Compiler}.
+         */
+        COMPILER,
+        /**
+         * Implements {@link net.emustudio.emulib.plugin.cpu.CPU}.
+         */
+        CPU,
+        /**
+         * Implements {@link net.emustudio.emulib.plugin.memory.Memory}.
+         */
+        MEMORY,
+        /**
+         * Implements {@link net.emustudio.emulib.plugin.device.Device}.
+         */
+        DEVICE
+    }
+
+    /**
+     * Category of a device. The schema editor groups devices by it.
+     */
+    public enum Category {
+        /**
+         * Buses and chipsets, which connect other devices.
+         */
+        BUS,
+        /**
+         * Devices which belong to the CPU, such as an interrupt controller or a timer.
+         */
+        CPU,
+        /**
+         * Disks, tapes and other storage.
+         */
+        STORAGE,
+        /**
+         * Serial and parallel ports, networks.
+         */
+        COMMUNICATION,
+        /**
+         * Terminals, screens and lamps.
+         */
+        DISPLAY,
+        /**
+         * Sound generators.
+         */
+        SOUND,
+        /**
+         * Keyboards, joysticks and switches.
+         */
+        INPUT,
+        /**
+         * Everything else.
+         */
+        OTHER
+    }
+
+    private final Type type;
     private final String pluginClass;
-    private final PLUGIN_TYPE type;
     private final String title;
-    private final String description;
-    private final String documentationUrl;
     private final String version;
+    private final String description;
+    private final URI documentationUrl;
     private final String copyright;
     private final Category category;
-    private final List<String> tags;
-    private final Optional<List<PluginContext>> provides;
-    private final Optional<List<PluginContext>> requires;
-    private final Map<String, PluginSetting> settings;
+    private final List<ContextDescriptor> provides;
+    private final List<ContextDescriptor> requires;
+    private final List<PluginSetting> settings;
 
-    private PluginDescriptor(UnmodifiableConfig fields) {
-        this.pluginClass = PluginContext.javaName(requiredString(fields, "pluginClass"));
-        this.type = PLUGIN_TYPE.valueOf(requiredString(fields, "type").toUpperCase(Locale.ROOT));
-        this.title = requiredString(fields, "title");
-        this.description = optionalString(fields, "description");
-        this.documentationUrl = optionalString(fields, "documentationUrl");
-        this.version = metadataString(fields, "version");
-        this.copyright = metadataString(fields, "copyright");
-        String categoryName = optionalString(fields, "category");
-        this.category = categoryName.isEmpty() ? Category.OTHER : Category.valueOf(categoryName.toUpperCase(Locale.ROOT));
-        this.tags = fields.contains("tags") ? readTags(fields.get("tags")) : List.of();
-        this.provides = readContexts(fields, "provides", true);
-        this.requires = readContexts(fields, "requires", false);
-        this.settings = PluginSetting.readSettings(fields.get("settings"));
+    private PluginDescriptor(DescriptorMap fields) {
+        fields.allowOnly("type", "pluginClass", "title", "version", "description", "documentationUrl", "copyright",
+                "category", "provides", "requires", "settings");
+        this.type = fields.getConstant("type", Type.class);
+        this.pluginClass = fields.getJavaName("pluginClass");
+        this.title = fields.getText("title");
+        this.version = fields.getText("version");
+        this.description = fields.getOptionalText("description").orElse(null);
+        this.documentationUrl = readUrl(fields);
+        this.copyright = fields.getOptionalText("copyright").orElse(null);
+        this.category = readCategory(fields);
+        this.provides = readUnique(fields, "provides", ContextDescriptor::provided, ContextDescriptor::toString);
+        this.requires = readUnique(fields, "requires", ContextDescriptor::required, ContextDescriptor::toString);
+        this.settings = readUnique(fields, "settings", PluginSetting::new, PluginSetting::getName);
     }
 
-    public static PluginDescriptor read(JarFile jar) throws IOException {
-        JarEntry entry = jar.getJarEntry(RESOURCE);
-        if (entry == null || entry.isDirectory()) {
-            throw new IOException("Missing " + RESOURCE);
+    private static URI readUrl(DescriptorMap fields) {
+        String url = fields.getOptionalText("documentationUrl").orElse(null);
+        if (url == null) {
+            return null;
         }
-        try (Reader reader = new InputStreamReader(jar.getInputStream(entry), StandardCharsets.UTF_8)) {
-            return parse(reader);
-        }
-    }
-
-    public static PluginDescriptor parse(Reader reader) throws IOException {
         try {
-            return new PluginDescriptor(new TomlParser().parse(reader).unmodifiable());
-        } catch (ParsingException | IllegalArgumentException invalid) {
-            throw new IOException("Invalid " + RESOURCE + ": " + invalid.getMessage(), invalid);
+            URI uri = new URI(url);
+            if (uri.getHost() != null && ("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()))) {
+                return uri;
+            }
+        } catch (URISyntaxException ignored) {
+            // reported below
         }
+        throw fields.invalid("documentationUrl", "must be a http or https address, but is " + url);
     }
 
-    /** Reads cached metadata from the archive that defined the plugin root class. */
-    public static Optional<PluginDescriptor> forClass(Class<?> pluginClass) {
+    private Category readCategory(DescriptorMap fields) {
+        if (type == Type.DEVICE) {
+            return fields.getConstant("category", Category.class);
+        }
+        if (fields.get("category").isPresent()) {
+            throw fields.invalid("category", "is allowed only for a device, not " + type.name().toLowerCase(Locale.ROOT));
+        }
+        return null;
+    }
+
+    private static <T> List<T> readUnique(DescriptorMap fields, String key, Function<DescriptorMap, T> reader,
+                                          Function<T, String> toName) {
+        List<T> elements = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        for (DescriptorMap element : fields.getMaps(key)) {
+            T read = reader.apply(element);
+            if (!names.add(toName.apply(read))) {
+                throw fields.invalid(key, "has a duplicate: " + toName.apply(read));
+            }
+            elements.add(read);
+        }
+        return List.copyOf(elements);
+    }
+
+    /**
+     * Reads the descriptor of a plugin class, from the JAR file which contains the class.
+     * <p>
+     * If the class was not loaded from a JAR, as in tests, the method looks for a descriptor which names the class in
+     * all directories on the class path. A class whose superclass is the {@code pluginClass} has the same descriptor.
+     *
+     * @param pluginClass plugin class
+     * @return descriptor; it is read only once
+     * @throws IllegalArgumentException if the descriptor is missing or invalid, or if it describes another class. The
+     *                                  message contains the file, the key and the reason.
+     */
+    public static PluginDescriptor forClass(Class<?> pluginClass) {
         return BY_CLASS.get(pluginClass);
     }
 
-    public String pluginClass() {
-        return pluginClass;
+    /**
+     * Reads the descriptor from a plugin JAR, without loading the plugin.
+     *
+     * @param jar path to the JAR file
+     * @return descriptor
+     * @throws IllegalArgumentException if the file cannot be read, or the descriptor is missing or invalid. The message
+     *                                  contains the file, the key and the reason.
+     */
+    public static PluginDescriptor fromJar(Path jar) {
+        String source = jar + "!/" + RESOURCE;
+        try (JarFile file = new JarFile(jar.toFile())) {
+            ZipEntry entry = file.getEntry(RESOURCE);
+            if (entry == null) {
+                throw new IllegalArgumentException("Missing plugin descriptor " + source);
+            }
+            try (InputStream input = file.getInputStream(entry)) {
+                return parse(input, source);
+            }
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Could not read plugin descriptor " + source + ": " + e.getMessage(), e);
+        }
     }
 
-    public PLUGIN_TYPE type() {
+    /**
+     * Parses the text of a descriptor.
+     *
+     * @param yaml   content of the descriptor
+     * @param source name of the file, used in error messages
+     * @return descriptor
+     * @throws IllegalArgumentException if the descriptor is invalid. The message contains the source, the key and the
+     *                                  reason.
+     */
+    public static PluginDescriptor parse(String yaml, String source) {
+        try {
+            return new PluginDescriptor(DescriptorMap.parse(yaml));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Invalid plugin descriptor " + source + ": " + e.getMessage(), e);
+        }
+    }
+
+    private static PluginDescriptor parse(InputStream input, String source) throws IOException {
+        return parse(new String(input.readAllBytes(), StandardCharsets.UTF_8), source);
+    }
+
+    private static PluginDescriptor find(Class<?> pluginClass) {
+        CodeSource source = pluginClass.getProtectionDomain().getCodeSource();
+        if (source != null && source.getLocation() != null && "file".equals(source.getLocation().getProtocol())) {
+            Path location;
+            try {
+                location = Path.of(source.getLocation().toURI());
+            } catch (URISyntaxException e) {
+                throw new IllegalArgumentException("Could not locate plugin class " + pluginClass.getName(), e);
+            }
+            if (Files.isRegularFile(location)) {
+                PluginDescriptor descriptor = fromJar(location);
+                if (!descriptor.describes(pluginClass)) {
+                    throw new IllegalArgumentException("Plugin descriptor " + location + "!/" + RESOURCE
+                            + " describes class " + descriptor.pluginClass + ", not " + pluginClass.getName());
+                }
+                return descriptor;
+            }
+        }
+        return findInDirectories(pluginClass);
+    }
+
+    private static PluginDescriptor findInDirectories(Class<?> pluginClass) {
+        // Directories with classes and with resources can be different, and there can be more plugins on the class path
+        List<String> errors = new ArrayList<>();
+        try {
+            for (URL resource : Collections.list(classLoader(pluginClass).getResources(RESOURCE))) {
+                if (!"file".equals(resource.getProtocol())) {
+                    continue;
+                }
+                try (InputStream input = resource.openStream()) {
+                    PluginDescriptor descriptor = parse(input, resource.getPath());
+                    if (descriptor.describes(pluginClass)) {
+                        return descriptor;
+                    }
+                } catch (IOException | IllegalArgumentException e) {
+                    errors.add(e.getMessage());
+                }
+            }
+        } catch (IOException e) {
+            errors.add(e.getMessage());
+        }
+        throw new IllegalArgumentException("No plugin descriptor " + RESOURCE + " describes class "
+                + pluginClass.getName() + (errors.isEmpty() ? "" : ". " + String.join("; ", errors)));
+    }
+
+    private static ClassLoader classLoader(Class<?> pluginClass) {
+        ClassLoader loader = pluginClass.getClassLoader();
+        return loader == null ? ClassLoader.getSystemClassLoader() : loader;
+    }
+
+    private boolean describes(Class<?> pluginClass) {
+        for (Class<?> type = pluginClass; type != null; type = type.getSuperclass()) {
+            if (type.getName().equals(this.pluginClass)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns the type of the plugin.
+     *
+     * @return plugin type
+     */
+    public Type getType() {
         return type;
     }
 
-    public String title() {
+    /**
+     * Returns the full name of the class which emuStudio instantiates.
+     *
+     * @return name of the main class
+     */
+    public String getPluginClass() {
+        return pluginClass;
+    }
+
+    /**
+     * Returns the name of the plugin for users.
+     *
+     * @return title
+     */
+    public String getTitle() {
         return title;
     }
 
-    public String description() {
-        return description;
-    }
-
-    public String documentationUrl() {
-        return documentationUrl;
-    }
-
-    public String version() {
+    /**
+     * Returns the version of the plugin.
+     *
+     * @return version
+     */
+    public String getVersion() {
         return version;
     }
 
-    public String copyright() {
-        return copyright;
+    /**
+     * Returns a short description of the plugin.
+     *
+     * @return description, or empty if there is none
+     */
+    public Optional<String> getDescription() {
+        return Optional.ofNullable(description);
     }
 
-    public Category category() {
-        return category;
+    /**
+     * Returns the address of the documentation.
+     *
+     * @return http or https address, or empty if there is none
+     */
+    public Optional<URI> getDocumentationUrl() {
+        return Optional.ofNullable(documentationUrl);
     }
 
-    public List<String> tags() {
-        return tags;
+    /**
+     * Returns the copyright notice.
+     *
+     * @return copyright, or empty if there is none
+     */
+    public Optional<String> getCopyright() {
+        return Optional.ofNullable(copyright);
     }
 
-    /** An absent list means registration can depend on configuration or run-time behavior. */
-    public Optional<List<PluginContext>> provides() {
+    /**
+     * Returns the category of a device.
+     *
+     * @return category, or empty if the plugin is not a device
+     */
+    public Optional<Category> getCategory() {
+        return Optional.ofNullable(category);
+    }
+
+    /**
+     * Returns contexts which the plugin registers in the context pool.
+     *
+     * @return provided contexts, in the order of the descriptor
+     */
+    public List<ContextDescriptor> getProvides() {
         return provides;
     }
 
-    /** An absent list means lookups can depend on configuration or run-time behavior. */
-    public Optional<List<PluginContext>> requires() {
+    /**
+     * Returns contexts which the plugin gets from the context pool.
+     *
+     * @return required contexts, in the order of the descriptor
+     */
+    public List<ContextDescriptor> getRequires() {
         return requires;
     }
 
-    public Map<String, PluginSetting> settings() {
+    /**
+     * Returns all settings of the plugin.
+     *
+     * @return settings, in the order of the descriptor
+     */
+    public List<PluginSetting> getSettings() {
         return settings;
     }
 
-    static String requiredString(UnmodifiableConfig config, String key) {
-        String text = optionalString(config, key);
-        if (text.isBlank()) {
-            throw new IllegalArgumentException("Expected a non-empty " + key);
-        }
-        return text;
+    /**
+     * Returns one setting.
+     *
+     * @param name name of the setting
+     * @return setting, or empty if the plugin does not declare it
+     */
+    public Optional<PluginSetting> getSetting(String name) {
+        return settings.stream().filter(setting -> setting.getName().equals(name)).findFirst();
     }
 
-    static String optionalString(UnmodifiableConfig config, String key) {
-        Object value = config.get(List.of(key));
-        if (value == null) {
-            return "";
-        }
-        if (!(value instanceof String)) {
-            throw new IllegalArgumentException("Expected text for " + key);
-        }
-        return (String) value;
-    }
-
-    private static String metadataString(UnmodifiableConfig config, String key) {
-        String metadata = optionalString(config, key);
-        return metadata.isBlank() ? "(unknown)" : metadata;
-    }
-
-    private static List<String> readTags(Object value) {
-        if (!(value instanceof List<?>)) {
-            throw new IllegalArgumentException("Expected an array of tags");
-        }
-        List<String> tags = new ArrayList<>();
-        for (Object tag : (List<?>) value) {
-            if (!(tag instanceof String) || ((String) tag).isBlank()) {
-                throw new IllegalArgumentException("Expected a non-empty text tag");
-            }
-            tags.add((String) tag);
-        }
-        return List.copyOf(tags);
-    }
-
-    private static Optional<List<PluginContext>> readContexts(UnmodifiableConfig fields, String key,
-                                                               boolean registration) {
-        Object value = fields.get(key);
-        if (value == null) {
-            return Optional.empty();
-        }
-        if (!(value instanceof List<?>)) {
-            throw new IllegalArgumentException("Expected an array of context entries for " + key);
-        }
-        List<PluginContext> contexts = new ArrayList<>();
-        Map<String, Set<Optional<String>>> portsByInterface = new HashMap<>();
-        for (Object entry : (List<?>) value) {
-            if (!(entry instanceof UnmodifiableConfig)) {
-                throw new IllegalArgumentException("Expected a context entry for " + key);
-            }
-            PluginContext context = new PluginContext((UnmodifiableConfig) entry, registration);
-            Optional<String> port = context.port().or(() -> registration ? Optional.of(ContextPool.DEFAULT_PORT) : Optional.empty());
-            if (!portsByInterface.computeIfAbsent(context.interfaceName(), ignored -> new HashSet<>()).add(port)) {
-                throw new IllegalArgumentException("Duplicate " + key + " entry for " + context.interfaceName()
-                        + " on " + port.orElse("the first accessible port"));
-            }
-            contexts.add(context);
-        }
-        return Optional.of(List.copyOf(contexts));
+    @Override
+    public String toString() {
+        return title + " " + version;
     }
 }

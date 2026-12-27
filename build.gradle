@@ -45,7 +45,6 @@ dependencies {
   compileOnlyWithTests('net.jcip:jcip-annotations:1.0')
 
   implementation 'org.snakeyaml:snakeyaml-engine:3.2'
-  implementation 'com.electronwill.night-config:toml:3.8.3'
   implementation 'org.jcodec:jcodec:0.2.3'
   implementation 'org.jcodec:jcodec-javase:0.2.3'
 

@@ -48,14 +48,11 @@ public interface Plugin {
      * Returns the descriptor declared by this plugin's root class.
      *
      * @return the plugin descriptor
-     * @throws IllegalStateException if the root class has no valid descriptor
+     * @throws IllegalArgumentException if the descriptor is missing or invalid
      * @see PluginDescriptor#forClass(Class)
      */
     default PluginDescriptor getPluginDescriptor() {
-        Class<?> pluginClass = getClass();
-        return PluginDescriptor.forClass(pluginClass).orElseThrow(() ->
-                new IllegalStateException("Missing or invalid " + PluginDescriptor.RESOURCE + " for "
-                        + pluginClass.getName()));
+        return PluginDescriptor.forClass(getClass());
     }
 
     /**

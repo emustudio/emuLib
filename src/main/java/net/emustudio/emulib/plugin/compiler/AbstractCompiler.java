@@ -69,7 +69,7 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
             clearCompiledPrograms();
             listeners.forEach(CompilerListener::onStart);
             PluginDescriptor descriptor = getPluginDescriptor();
-            info(descriptor.title() + ", version " + descriptor.version());
+            info(descriptor.getTitle() + ", version " + descriptor.getVersion());
             Path output = outputPath.orElseGet(() -> outputPath(inputPath, getOutputFileTypes().get(0)));
             compile(inputPath, output);
             if (current.failed) throw new CompileException("Compilation failed");
