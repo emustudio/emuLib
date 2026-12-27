@@ -2,7 +2,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.io;
 
-import javax.annotation.concurrent.NotThreadSafe;
+import net.jcip.annotations.NotThreadSafe;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -23,6 +23,7 @@ import java.util.TreeMap;
 @NotThreadSafe
 public class IntelHEX {
     private static final int MAX_DATA_BYTES_IN_RECORD = 16;
+    private static final int MAX_ADDRESS = 0xFFFF;
 
     private final NavigableMap<Integer, Byte> program = new TreeMap<>();
     private int nextAddress;
@@ -65,9 +66,14 @@ public class IntelHEX {
      * Writes the program into an Intel HEX file. Records hold up to 16 bytes and break at address gaps.
      *
      * @param outputPath output file
-     * @throws IOException if the file could not be written
+     * @throws IOException if the file could not be written, or if an address does not fit in 16 bits; the file is not
+     *                     changed in the latter case
      */
     public void generate(Path outputPath) throws IOException {
+        if (!program.isEmpty() && (program.firstKey() < 0 || program.lastKey() > MAX_ADDRESS)) {
+            throw new IOException(String.format("Intel HEX addresses must be from 0 to %X, but the program is at %X-%X",
+                    MAX_ADDRESS, program.firstKey(), program.lastKey()));
+        }
         try (Writer writer = Files.newBufferedWriter(outputPath, StandardCharsets.US_ASCII)) {
             int recordAddress = 0;
             StringBuilder data = new StringBuilder();
@@ -112,7 +118,7 @@ public class IntelHEX {
                     int type = readByte(line, 7);
                     if (type != 0) throw new IOException("Unsupported data type " + type + " at Intel HEX line " + lineNumber);
                     if (line.length() < 9 + count * 2) throw new IOException("Incomplete data at Intel HEX line " + lineNumber);
-                    hex.setNextAddress(Integer.parseInt(line, 3, 7, 16));
+                    hex.setNextAddress(readByte(line, 3) << 8 | readByte(line, 5));
                     for (int offset = 9; offset < 9 + count * 2; offset += 2) {
                         hex.add((byte) readByte(line, offset));
                     }
@@ -134,6 +140,11 @@ public class IntelHEX {
     }
 
     private static int readByte(String value, int offset) {
-        return Integer.parseInt(value, offset, offset + 2, 16);
+        int high = Character.digit(value.charAt(offset), 16);
+        int low = Character.digit(value.charAt(offset + 1), 16);
+        if (high < 0 || low < 0) {
+            throw new NumberFormatException("Not a hexadecimal byte: " + value.substring(offset, offset + 2));
+        }
+        return high << 4 | low;
     }
 }

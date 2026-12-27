@@ -26,7 +26,14 @@ final class JavaSoundAudioSink implements AudioSink {
             throw new IllegalArgumentException("Sample rate and channels must be positive");
         }
         AudioFormat format = new AudioFormat(sampleRate, 16, channels, true, false);
-        return new JavaSoundAudioSink(AudioSystem.getSourceDataLine(format), format);
+        try {
+            return new JavaSoundAudioSink(AudioSystem.getSourceDataLine(format), format);
+        } catch (IllegalArgumentException e) {
+            // Java Sound throws it also when there is no audio device
+            LineUnavailableException unavailable = new LineUnavailableException("No audio device supports " + format);
+            unavailable.initCause(e);
+            throw unavailable;
+        }
     }
 
     JavaSoundAudioSink(SourceDataLine line, AudioFormat format) throws LineUnavailableException {

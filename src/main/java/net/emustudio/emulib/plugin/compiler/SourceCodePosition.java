@@ -2,98 +2,86 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.compiler;
 
-import javax.annotation.concurrent.Immutable;
+import net.jcip.annotations.Immutable;
 
+import java.nio.file.Path;
 import java.util.Objects;
 
 /**
- * Position in source code. Lines start at 1 and columns count Unicode code points from 0.
- * A tab counts as one code point.
+ * Position in a source file.
  */
 @Immutable
-public class SourceCodePosition {
+public final class SourceCodePosition {
+    private final Path file;
+    private final int line;
+    private final int column;
 
     /**
-     * Line
-     */
-    public final int line;
-    /**
-     * Zero-based Unicode code-point column.
-     */
-    public final int column;
-
-    /**
-     * File name
-     */
-    public final String fileName;
-
-    /**
-     * Gets line
+     * Creates a position.
      *
-     * @return line
+     * @param file   source file
+     * @param line   line, from 1
+     * @param column column, from 0, which is the number of characters before the position. A tab is one character, and so is
+     *               a character which Java stores in two {@code char}s. ANTLR counts lines and columns in the same way.
+     * @throws IllegalArgumentException if the line or the column is too small
+     */
+    public SourceCodePosition(Path file, int line, int column) {
+        if (line < 1 || column < 0) {
+            throw new IllegalArgumentException("Invalid position in a source file: line " + line + ", column " + column);
+        }
+        this.file = Objects.requireNonNull(file);
+        this.line = line;
+        this.column = column;
+    }
+
+    /**
+     * Returns the source file.
+     *
+     * @return file
+     */
+    public Path getFile() {
+        return file;
+    }
+
+    /**
+     * Returns the line.
+     *
+     * @return line, from 1
      */
     public int getLine() {
         return line;
     }
 
     /**
-     * Gets column
+     * Returns the column.
      *
-     * @return zero-based Unicode code-point column
+     * @return column, from 0
      */
     public int getColumn() {
         return column;
     }
 
-    /**
-     * Gets file name
-     *
-     * @return file name (non-null)
-     */
-    public String getFileName() {
-        return fileName;
-    }
-
-    /**
-     * Creates new SourceCodePosition object
-     *
-     * @param line     line
-     * @param column   zero-based Unicode code-point column
-     * @param fileName file name (non-null)
-     */
-    private SourceCodePosition(int line, int column, String fileName) {
-        this.line = line;
-        this.column = column;
-        this.fileName = Objects.requireNonNull(fileName);
-    }
-
-    /**
-     * Creates new SourceCodePosition object
-     *
-     * @param line     line
-     * @param column   zero-based Unicode code-point column
-     * @param fileName file name (non-null)
-     * @return SourceCodePosition object
-     */
-    public static SourceCodePosition of(int line, int column, String fileName) {
-        return new SourceCodePosition(line, column, fileName);
-    }
-
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (!(o instanceof SourceCodePosition)) return false;
         SourceCodePosition that = (SourceCodePosition) o;
-        return line == that.line && column == that.column && Objects.equals(fileName, that.fileName);
+        return line == that.line && column == that.column && file.equals(that.file);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(line, column, fileName);
+        return Objects.hash(file, line, column);
     }
 
+    /**
+     * Returns the position for the user.
+     *
+     * @return for example {@code program.asm:3:1}, where both the line and the column are from 1, as in text editors
+     */
     @Override
     public String toString() {
-        return "[line=" + line + ", column=" + column + ", file=" + fileName + "]";
+        Path name = file.getFileName();
+        return (name == null ? file : name) + ":" + line + ":" + (column + 1);
     }
 }

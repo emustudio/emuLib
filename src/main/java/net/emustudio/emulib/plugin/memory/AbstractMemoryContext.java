@@ -2,112 +2,53 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.memory;
 
-import javax.annotation.concurrent.ThreadSafe;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.Set;
-import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * This class implements some fundamental functionality of MemoryContext
- * interface, that can be useful in the programming of the own memory context.
+ * Base class of a memory context. It implements listeners.
  *
- * @param <CellType> the memory cell type
+ * @param <C> type of a cell
  */
-@ThreadSafe
-public abstract class AbstractMemoryContext<CellType> implements MemoryContext<CellType> {
+public abstract class AbstractMemoryContext<C> implements MemoryContext<C> {
+    private static final Logger LOGGER = LoggerFactory.getLogger(AbstractMemoryContext.class);
 
-    private final static Logger LOGGER = LoggerFactory.getLogger(AbstractMemoryContext.class);
-
-    private volatile boolean notificationsEnabled = true;
+    private final List<MemoryListener> listeners = new CopyOnWriteArrayList<>();
 
     /**
-     * Constructs new abstract memory context.
+     * Creates the context.
      */
     protected AbstractMemoryContext() {
     }
 
     @Override
-    public boolean areMemoryNotificationsEnabled() {
-        return notificationsEnabled;
+    public final void addMemoryListener(MemoryListener listener) {
+        listeners.add(Objects.requireNonNull(listener));
     }
 
     @Override
-    public void setMemoryNotificationsEnabled(boolean enabled) {
-        this.notificationsEnabled = enabled;
-    }
-
-    /**
-     * List of all memory listeners. The listeners are objects implementing
-     * the IMemoryListener interface. Methods within the listeners are called
-     * on some events that happen inside memory (e.g. value change).
-     */
-    protected final Set<MemoryListener> listeners = new CopyOnWriteArraySet<>();
-
-    /**
-     * Adds a listener onto listeners list
-     *
-     * @param listener listener object
-     */
-    @Override
-    public void addMemoryListener(MemoryListener listener) {
-        listeners.add(listener);
-    }
-
-    /**
-     * Removes the listener from listeners list
-     *
-     * @param listener listener object
-     */
-    @Override
-    public void removeMemoryListener(MemoryListener listener) {
+    public final void removeMemoryListener(MemoryListener listener) {
         listeners.remove(listener);
     }
 
     /**
-     * Notify all listeners that memory content has changed at given positions.
-     * <p>
-     * This method should be called by a memory context, whenever a <code>write()</code> is invoked.
+     * Calls listeners. The memory must call it after every write and after every switch of a bank. It must not hold a lock
+     * which a listener could wait for.
      *
-     * @param fromLocation from location
-     * @param toLocation   to location
+     * @param from address of the first changed cell
+     * @param to   address of the last changed cell
      */
-    public void notifyMemoryContentChanged(int fromLocation, int toLocation) {
-        if (notificationsEnabled) {
-            listeners.forEach(listener -> {
-                try {
-                    listener.memoryContentChanged(fromLocation, toLocation);
-                } catch (Exception e) {
-                    LOGGER.error("Memory listener error", e);
-                }
-            });
-        }
-    }
-
-    /**
-     * Notify all listeners that memory content has changed at given positions.
-     * <p>
-     * This method should be called by a memory context, whenever a <code>write()</code> is invoked.
-     *
-     * @param location memory location
-     */
-    public void notifyMemoryContentChanged(int location) {
-        notifyMemoryContentChanged(location, location);
-    }
-
-    /**
-     * Notify listeners that memory size has changed.
-     */
-    public void notifyMemorySizeChanged() {
-        if (notificationsEnabled) {
-            listeners.forEach(listener -> {
-                try {
-                    listener.memorySizeChanged();
-                } catch (Exception e) {
-                    LOGGER.error("Memory listener error", e);
-                }
-            });
+    protected final void notifyMemoryChanged(int from, int to) {
+        for (MemoryListener listener : listeners) {
+            try {
+                listener.memoryChanged(from, to);
+            } catch (Throwable e) { // other listeners must learn about the change
+                LOGGER.error("Memory listener failed", e);
+            }
         }
     }
 }

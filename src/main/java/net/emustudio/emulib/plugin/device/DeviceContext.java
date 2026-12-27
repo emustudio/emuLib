@@ -4,71 +4,55 @@ package net.emustudio.emulib.plugin.device;
 
 import net.emustudio.emulib.plugin.Context;
 
-import javax.annotation.concurrent.ThreadSafe;
-
 /**
- * Addressed data exchange with a device. Each context defines its address space and the values it
- * transfers. Addresses can represent I/O ports, registers, or positions in a device.
- * A device may expose multiple contexts for separate address spaces.
+ * Data lines of a device.
+ * <p>
+ * A device is attached like the real one: in {@link net.emustudio.emulib.plugin.Plugin#initialize()} it gets the context of a
+ * bus or of a CPU, and gives it its own context together with ports it wants to use. The context of the bus or of the CPU has
+ * a method for it, for example {@code attachDevice(int port, DeviceContext<Byte> context)}. The CPU then calls
+ * {@link #read(int)} and {@link #write(int, Object)} on the emulation thread.
  *
- * @param <R> type read from the device, or {@link Void} for a write-only device
- * @param <W> type written to the device, or {@link Void} for a read-only device
+ * @param <T> type of data, for example {@link Byte}
  */
-@ThreadSafe
-public interface DeviceContext<R, W> extends Context {
+public interface DeviceContext<T> extends Context {
 
     /**
-     * Returns the exact read value class after type erasure.
+     * Returns the type of data. It is the {@code cellType} in the plugin descriptor.
      *
-     * @return the read value class, or {@code Void.class} for a write-only endpoint
+     * @return class of the values which are read and written
      */
-    Class<? super R> getReadType();
+    Class<T> getDataType();
 
     /**
-     * Returns the exact write value class after type erasure.
+     * Tells whether the device can be read at all. The other side asks only once, when the device is attached.
      *
-     * @return the write value class, or {@code Void.class} for a read-only endpoint
+     * @return true if {@link #read(int)} is supported; always the same
      */
-    Class<? super W> getWriteType();
+    boolean canRead();
 
     /**
-     * Returns whether this device responds to a read at the full I/O port address.
-     * The default accepts every address in the port slots where the device is attached.
+     * Tells whether the device can be written at all. The other side asks only once, when the device is attached.
      *
-     * @param port full I/O port address
-     * @return true if the device responds to the read
+     * @return true if {@link #write(int, Object)} is supported; always the same
      */
-    default boolean canRead(int port) {
-        return true;
-    }
+    boolean canWrite();
 
     /**
-     * Returns whether this device responds to a write at the full I/O port address.
-     * The default accepts every address in the port slots where the device is attached.
+     * Reads a value from the device.
      *
-     * @param port full I/O port address
-     * @return true if the device responds to the write
+     * @param address address or port. A device with only one ignores it.
+     * @return value
+     * @throws UnsupportedOperationException if {@link #canRead()} is false
+     * @throws IllegalArgumentException      if the device cannot be read at this address
      */
-    default boolean canWrite(int port) {
-        return true;
-    }
+    T read(int address);
 
     /**
-     * Reads one value at the given address. A read may change device state.
+     * Writes a value to the device. Nothing happens if the device cannot be written at this address.
      *
-     * @param address address in this context's address space
-     * @return the result of the read
-     * @throws UnsupportedOperationException if this context is write-only
+     * @param address address or port. A device with only one ignores it.
+     * @param value   value
+     * @throws UnsupportedOperationException if {@link #canWrite()} is false
      */
-    R readData(int address);
-
-    /**
-     * Writes one value at the given address.
-     *
-     * @param address address in this context's address space
-     * @param value the value to write
-     * @throws UnsupportedOperationException if this context is read-only
-     */
-    void writeData(int address, W value);
+    void write(int address, T value);
 }
-

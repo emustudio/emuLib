@@ -170,17 +170,103 @@ public class CpmFormatTest {
     }
 
     @Test
+    public void testInvalidSkewIsRejected() {
+        for (List<Integer> table : List.of(List.of(0, 1, 2), List.of(0, 1, 2, 3, 4), List.of(0, 1, 1, 3),
+                List.of(1, 2, 3, 32), List.of(-1, 0, 1, 2))) {
+            assertThrows(table.toString(), IllegalArgumentException.class, () -> formatWithSkew(32, null, table));
+        }
+        assertThrows(IllegalArgumentException.class, () -> formatWithSkew(32, 0, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> formatWithSkew(32, -1, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> formatWithSkew(3, null, List.of()));
+        assertArrayEquals(new int[]{31, 0, 2, 1}, formatWithSkew(32, null, List.of(31, 0, 2, 1)).sectorSkewTable);
+    }
+
+    private CpmFormat formatWithSkew(int driveSpt, Integer skew, List<Integer> table) {
+        DiskParameterBlock dpb = DiskParameterBlock.fromBSH(driveSpt, 4, 3, 100, 63, 0xC0, 0, 2);
+        return new CpmFormat("test", dpb, 137, skew, table, SectorOps.DUMMY, false, DateFormat.NOT_USED);
+    }
+
+    @Test
+    public void testTooSmallSectorIsRejected() {
+        DiskParameterBlock dpb = DiskParameterBlock.fromBSH(32, 32, 3, 254, 255, 0xFF, 0, 6);
+        for (String ops : List.of("dummy", "altair-floppy-mits", "altair-floppy-deramp", "altair-minidisk-deramp")) {
+            SectorOps sectorOps = SectorOps.fromString(ops);
+            int size = ops.equals("dummy") ? 128 : 137;
+            new CpmFormat("test", dpb, size, 1, List.of(), sectorOps, false, DateFormat.NOT_USED);
+            assertThrows(ops, IllegalArgumentException.class, () -> new CpmFormat("test", dpb, size - 1, 1, List.of(),
+                    sectorOps, false, DateFormat.NOT_USED));
+        }
+    }
+
+    @Test
     public void testEntriesPerRecord() {
         assertEquals(4, CpmFormat.ENTRIES_PER_RECORD); // 128 / 32 = 4
     }
 
     @Test
-    public void testLoadRejectsUnknownSectorOps() throws IOException {
-        Path file = folder.newFile("formats.toml").toPath();
-        Files.writeString(file, "[[format]]\nid = 'typo'\nsectorSize = 137\nsectorOps = 'altair-floppy-mtis'\n"
-                + "[format.dpb]\ndriveSpt = 32\nspt = 32\nbsh = 3\ndsm = 254\ndrm = 255\nal0 = 0xFF\nal1 = 0\nofs = 6\n");
+    public void testLoadReadsAllKeys() throws IOException {
+        List<CpmFormat> formats = CpmFormat.load(catalog(
+                "format:",
+                "  - id: first",
+                "    sectorSize: 137",
+                "    sectorSkew: 17",
+                "    sectorOps: altair-floppy-mits",
+                "    dateFormat: DATE_STAMPER",
+                "    bcInterpretsAsUnused: true",
+                "    dpb: {driveSpt: 32, spt: 32, bsh: 4, dsm: 0x7F9, drm: 0x3FF, al0: 0xF0, al1: 0, ofs: 6, exm: 0}",
+                "  - id: second",
+                "    sectorSize: 128",
+                "    sectorSkewTable: [0, 2, 1, 3]",
+                "    dpb: {driveSpt: 4, spt: 4, blm: 7, dsm: 100, drm: 63, al0: 0xC0, al1: 0, ofs: 2}"
+        ));
 
+        assertEquals(2, formats.size());
+        CpmFormat first = formats.get(0);
+        assertEquals("first", first.id);
+        assertEquals(137, first.sectorSize);
+        assertEquals(Integer.valueOf(17), first.sectorSkew);
+        assertEquals(SectorOps.fromString("altair-floppy-mits"), first.sectorOps);
+        assertEquals(DateFormat.DATE_STAMPER, first.dateFormat);
+        assertTrue(first.bcInterpretsAsUnused);
+        assertEquals(0x7F9, first.dpb.dsm);
+        assertEquals(15, first.dpb.blm);
+        assertEquals(0, first.dpb.exm);
+        CpmFormat second = formats.get(1);
+        assertNull(second.sectorSkew);
+        assertArrayEquals(new int[]{0, 2, 1, 3}, second.sectorSkewTable);
+        assertEquals(3, second.dpb.bsh);
+        assertEquals(SectorOps.DUMMY, second.sectorOps);
+        assertEquals(DateFormat.NOT_USED, second.dateFormat);
+    }
+
+    @Test
+    public void testLoadOfEmptyCatalog() throws IOException {
+        assertTrue(CpmFormat.load(catalog("")).isEmpty());
+        assertTrue(CpmFormat.load(catalog("format: []")).isEmpty());
+    }
+
+    @Test
+    public void testLoadErrorsNameFileAndKey() throws IOException {
+        assertLoadFails("'format[0].id' is missing", "format:", "  - sectorSize: 137", "    dpb: {}");
+        assertLoadFails("'format[0].dpb' must be a map", "format:", "  - id: a", "    dpb: 5");
+        assertLoadFails("'format[0].dpb.dsm' must be of type integer", "format:", "  - id: a",
+                "    dpb: {driveSpt: 32, spt: 32, bsh: 3, dsm: many}");
+        assertLoadFails("altair-floppy-mtis", "format:", "  - id: typo", "    sectorSize: 137",
+                "    sectorOps: altair-floppy-mtis",
+                "    dpb: {driveSpt: 32, spt: 32, bsh: 3, dsm: 254, drm: 255, al0: 0xFF, al1: 0, ofs: 6}");
+        assertLoadFails("while parsing", "format: [", "  a: b: c");
+        assertThrows(IllegalArgumentException.class,
+                () -> CpmFormat.load(folder.getRoot().toPath().resolve("missing.yaml")));
+    }
+
+    private void assertLoadFails(String message, String... lines) throws IOException {
+        Path file = catalog(lines);
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> CpmFormat.load(file));
-        assertTrue(e.getCause().getMessage(), e.getCause().getMessage().contains("altair-floppy-mtis"));
+        assertTrue(e.getMessage(), e.getMessage().contains(message));
+        assertTrue(e.getMessage(), e.getMessage().contains(file.toString()));
+    }
+
+    private Path catalog(String... lines) throws IOException {
+        return Files.write(folder.getRoot().toPath().resolve("formats.yaml"), List.of(lines));
     }
 }

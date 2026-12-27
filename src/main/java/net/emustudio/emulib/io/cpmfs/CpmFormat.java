@@ -2,11 +2,10 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.io.cpmfs;
 
-import com.electronwill.nightconfig.core.Config;
-import com.electronwill.nightconfig.core.file.FileNotFoundAction;
-import com.electronwill.nightconfig.toml.TomlParser;
 import net.emustudio.emulib.io.cpmfs.sectorops.SectorOps;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -31,7 +30,7 @@ import static net.emustudio.emulib.io.cpmfs.entry.CpmFile.RAW_BLOCK_POINTERS_COU
  * The image is assumed to store every track as {@code driveSpt} raw sectors of {@link #sectorSize} bytes, one
  * CP/M record per raw sector. Deblocking, where one physical sector holds several records, is not supported.
  * <p>
- * Formats are usually loaded from a TOML catalog with {@link #load(Path)}.
+ * Formats are usually loaded from a YAML catalog with {@link #load(Path)}.
  *
  * @see <a href="https://manpages.debian.org/testing/cpmtools/cpm.5.en.html">cpm(5) man page</a>
  * @see <a href="https://www.seasip.info/Cpm/format22.html">CP/M 2.2 directory format</a>
@@ -156,7 +155,10 @@ public class CpmFormat {
      * @param sectorOps            sector encode/decode operations
      * @param bcInterpretsAsUnused whether the Bc field counts unused bytes (ISX format)
      * @param dateFormat           date stamping format
-     * @throws IllegalArgumentException if both sectorSkew and a non-empty sectorSkewTable are provided
+     * @throws IllegalArgumentException if both sectorSkew and a non-empty sectorSkewTable are provided, if the skew is
+     *                                  not positive, if the skew table does not give each of the {@code spt} logical
+     *                                  sectors its own number from 0 to {@code driveSpt - 1}, or if a sector is too
+     *                                  small for the sector operations
      */
     public CpmFormat(String id,
                      DiskParameterBlock dpb,
@@ -169,6 +171,9 @@ public class CpmFormat {
         Objects.requireNonNull(sectorSkewTable, "sector skew table must be defined");
         if (sectorSkew != null && !sectorSkewTable.isEmpty()) {
             throw new IllegalArgumentException("sector skew and skew table cannot be defined at the same time");
+        }
+        if (sectorSkew != null && sectorSkew <= 0) {
+            throw new IllegalArgumentException("sector skew must be positive, but is " + sectorSkew);
         }
 
         this.id = Objects.requireNonNull(id, "Unknown CP/M disk format ID");
@@ -185,6 +190,11 @@ public class CpmFormat {
         } else {
             // No skew configured: logical sector n is sector n
             this.sectorSkewTable = computeSectorSkewTable(1, dpb.spt);
+        }
+        checkSectorSkewTable(this.sectorSkewTable, dpb);
+        if (sectorSize < sectorOps.minimumSectorSize()) {
+            throw new IllegalArgumentException("sector size must be at least " + sectorOps.minimumSectorSize()
+                    + " bytes, but is " + sectorSize);
         }
 
         // Block size = number of records per block * record size
@@ -220,6 +230,23 @@ public class CpmFormat {
         // Total tracks = data tracks + reserved (system/boot) tracks
         this.tracks = Math.toIntExact(dpb.ofs + (dataRecordCount() + dpb.spt - 1) / dpb.spt);
         this.bcInterpretsAsUnused = bcInterpretsAsUnused;
+    }
+
+    // Two logical sectors with the same number would overwrite each other
+    private static void checkSectorSkewTable(int[] skewTable, DiskParameterBlock dpb) {
+        if (skewTable.length != dpb.spt) {
+            throw new IllegalArgumentException("sector skew table must have " + dpb.spt + " sectors, but has "
+                    + skewTable.length);
+        }
+        Set<Integer> sectors = new HashSet<>();
+        for (int sector : skewTable) {
+            if (sector < 0 || sector >= dpb.driveSpt) {
+                throw new IllegalArgumentException("sector " + sector + " is not from 0 to " + (dpb.driveSpt - 1));
+            }
+            if (!sectors.add(sector)) {
+                throw new IllegalArgumentException("sector " + sector + " is in the skew table more than once");
+            }
+        }
     }
 
     /**
@@ -258,60 +285,55 @@ public class CpmFormat {
     }
 
     /**
-     * Loads all formats from a TOML catalog file.
+     * Loads all formats from a YAML catalog file.
      * <p>
-     * See {@link #fromConfig} for the file structure.
+     * The catalog has a top-level list {@code format}, possibly missing or empty:
+     * <pre>{@code
+     * format:
+     *   - id: altair-floppy-mits       # required
+     *     sectorSize: 137              # required
+     *     sectorSkew: 17               # or a list in sectorSkewTable; without both, sectors are not interleaved
+     *     sectorOps: altair-floppy-mits # name of sector operations, default dummy
+     *     dateFormat: NOT_USED         # name of a DateFormat constant, default NOT_USED
+     *     bcInterpretsAsUnused: false  # default false
+     *     dpb:                         # required; numbers can be hexadecimal
+     *       driveSpt: 32
+     *       spt: 32
+     *       bsh: 3                     # or blm
+     *       dsm: 254
+     *       drm: 255
+     *       al0: 0xFF
+     *       al1: 0
+     *       ofs: 6
+     *       exm: 0                     # optional, see DiskParameterBlock.exm
+     * }</pre>
      *
-     * @param file catalog file
+     * @param file catalog file, in UTF-8
      * @return formats in the order of the file
      * @throws IllegalArgumentException if the file cannot be read or contains an invalid format
      */
     public static List<CpmFormat> load(Path file) {
         try {
-            return fromConfig(new TomlParser().parse(file, FileNotFoundAction.THROW_ERROR));
-        } catch (RuntimeException ex) {
-            throw new IllegalArgumentException("Could not load CP/M formats from " + file, ex);
+            return CatalogMap.parse(Files.readString(file)).getMaps("format").stream()
+                    .map(CpmFormat::fromCatalog)
+                    .collect(Collectors.toList());
+        } catch (IOException | RuntimeException ex) {
+            throw new IllegalArgumentException("Could not load CP/M formats from " + file + ": " + ex.getMessage(), ex);
         }
     }
 
-    /**
-     * Parses CP/M format definitions from a disk format file.
-     * <p>
-     * Expects a top-level {@code [[format]]} array of tables, each containing keys such as
-     * {@code id}, {@code sectorSize}, {@code sectorSkew}, {@code sectorSkewTable},
-     * {@code bcInterpretsAsUnused}, {@code dateFormat}, {@code sectorOps}, and a nested
-     * {@code [format.dpb]} table for the Disk Parameter Block. A missing {@code sectorOps} means {@code dummy}; an
-     * unknown name is an error, see {@link SectorOps#fromString(String)}.
-     * <p>
-     * The method is package-private so that the night-config types do not become part of the public API.
-     *
-     * @param config the parsed contents of the disk format file
-     * @return list of parsed CpmFormat instances (empty if no formats are defined)
-     */
-    static List<CpmFormat> fromConfig(Config config) {
-        Optional<List<Config>> formats = config.getOptional("format");
-        return formats
-                .orElse(Collections.emptyList())
-                .stream()
-                .map(c -> {
-                    String id = c.get("id");
-                    int sectorSize = c.get("sectorSize");
-                    Optional<Integer> sectorSkew = c.getOptional("sectorSkew");
-                    Optional<List<Integer>> sectorSkewTable = c.getOptional("sectorSkewTable");
-                    boolean bcInterpretsAsUnused = c.<Boolean>getOptional("bcInterpretsAsUnused").orElse(false);
-                    DateFormat dateFormat = c.getEnumOrElse("dateFormat", DateFormat.class, () -> DateFormat.NOT_USED);
-                    SectorOps sectorOps = c
-                            .<String>getOptional("sectorOps")
-                            .map(SectorOps::fromString)
-                            .orElse(SectorOps.DUMMY);
-
-                    DiskParameterBlock dpb = DiskParameterBlock.fromConfig(c.get("dpb"));
-
-                    return new CpmFormat(
-                            id, dpb, sectorSize, sectorSkew.orElse(null),
-                            sectorSkewTable.orElse(Collections.emptyList()), sectorOps, bcInterpretsAsUnused, dateFormat
-                    );
-                }).collect(Collectors.toList());
+    private static CpmFormat fromCatalog(CatalogMap format) {
+        OptionalInt sectorSkew = format.getOptionalInt("sectorSkew");
+        return new CpmFormat(
+                format.getString("id"),
+                DiskParameterBlock.fromCatalog(format.getMap("dpb")),
+                format.getInt("sectorSize"),
+                sectorSkew.isPresent() ? sectorSkew.getAsInt() : null,
+                format.getIntegers("sectorSkewTable"),
+                format.getOptionalString("sectorOps").map(SectorOps::fromString).orElse(SectorOps.DUMMY),
+                format.getOptionalBoolean("bcInterpretsAsUnused").orElse(false),
+                format.getOptionalString("dateFormat").map(DateFormat::valueOf).orElse(DateFormat.NOT_USED)
+        );
     }
 
     // Records in the data area: blocks 0 to DSM. Reserved tracks are not included.

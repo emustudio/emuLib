@@ -3,21 +3,14 @@
 package net.emustudio.emulib.plugin.cpu;
 
 /**
- * An exception representing an unsuccessful decoding process.
+ * Thrown if there is no valid instruction at an address.
  */
-@SuppressWarnings("unused")
 public class InvalidInstructionException extends Exception {
 
     /**
-     * Constructs a new InvalidInstructionException.
-     */
-    public InvalidInstructionException() {
-    }
-
-    /**
-     * Constructs a new InvalidInstructionException.
+     * Creates the exception.
      *
-     * @param message the detail message
+     * @param message text for the user
      */
     public InvalidInstructionException(String message) {
         super(message);

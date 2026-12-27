@@ -2,263 +2,325 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin;
 
-import com.electronwill.nightconfig.core.Config;
-import com.electronwill.nightconfig.core.UnmodifiableConfig;
+import net.jcip.annotations.Immutable;
 
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
-import java.util.function.BiPredicate;
+import java.util.Optional;
+import java.util.function.Function;
 
-/** Describes the editable values for a setting stored by a plugin instance. */
+/**
+ * A setting which a plugin declares in its {@link PluginDescriptor}.
+ * <p>
+ * emuStudio builds the Settings dialog from these declarations. Values are stored in the computer configuration, and the
+ * plugin accesses them through {@link net.emustudio.emulib.application.PluginSettings}.
+ */
+@Immutable
 public final class PluginSetting {
-    public enum Type {
-        STRING, BOOLEAN, INTEGER, FLOAT, LIST, TABLE, LOCAL_DATE, LOCAL_TIME, LOCAL_DATE_TIME, OFFSET_DATE_TIME;
 
-        private boolean accepts(Object value) {
-            switch (this) {
-                case STRING: return value instanceof String;
-                case BOOLEAN: return value instanceof Boolean;
-                case INTEGER: return value instanceof Integer || value instanceof Long;
-                case FLOAT: return value instanceof Double || value instanceof Float;
-                case LIST: return value instanceof List<?>;
-                case TABLE: return value instanceof UnmodifiableConfig;
-                case LOCAL_DATE: return value instanceof LocalDate;
-                case LOCAL_TIME: return value instanceof LocalTime;
-                case LOCAL_DATE_TIME: return value instanceof LocalDateTime;
-                case OFFSET_DATE_TIME: return value instanceof OffsetDateTime;
-                default: throw new AssertionError(this);
+    /**
+     * Type of a setting. In the descriptor, names are in lower case.
+     */
+    public enum Type {
+        /**
+         * Any text.
+         */
+        STRING(String.class),
+        /**
+         * Signed 64-bit integer.
+         */
+        INTEGER(Long.class),
+        /**
+         * 64-bit floating-point number. Integers are accepted too.
+         */
+        FLOAT(Double.class),
+        /**
+         * {@code true} or {@code false}.
+         */
+        BOOLEAN(Boolean.class),
+        /**
+         * Path to a file. The file does not have to exist.
+         */
+        FILE(Path.class),
+        /**
+         * Path to a directory. The directory does not have to exist.
+         */
+        DIRECTORY(Path.class),
+        /**
+         * Date without a time zone, such as {@code 1975-01-31}.
+         */
+        LOCAL_DATE(LocalDate.class),
+        /**
+         * Time without a time zone, such as {@code 23:59:59}.
+         */
+        LOCAL_TIME(LocalTime.class),
+        /**
+         * Date and time without a time zone, such as {@code 1975-01-31T23:59:59}.
+         */
+        LOCAL_DATE_TIME(LocalDateTime.class),
+        /**
+         * Date and time with a time zone, such as {@code 1975-01-31T23:59:59+01:00}.
+         */
+        OFFSET_DATE_TIME(OffsetDateTime.class),
+        /**
+         * List of values of one other type, see {@link PluginSetting#getItemType()}.
+         */
+        LIST(List.class);
+
+        private final Class<?> javaType;
+
+        Type(Class<?> javaType) {
+            this.javaType = javaType;
+        }
+
+        /**
+         * Returns the Java type of values.
+         *
+         * @return Java class
+         */
+        public Class<?> getJavaType() {
+            return javaType;
+        }
+
+        private Object convert(Object value) {
+            if (javaType.isInstance(value)) {
+                return value;
+            }
+            if (this == INTEGER && isInteger(value)) {
+                return ((Number) value).longValue();
+            }
+            if (this == FLOAT && (isInteger(value) || value instanceof Float)) {
+                return ((Number) value).doubleValue();
+            }
+            if (value instanceof String) {
+                String text = (String) value;
+                switch (this) {
+                    case FILE:
+                    case DIRECTORY:
+                        return Path.of(text);
+                    case LOCAL_DATE:
+                        return parse(text, LocalDate::parse);
+                    case LOCAL_TIME:
+                        return parse(text, LocalTime::parse);
+                    case LOCAL_DATE_TIME:
+                        return parse(text, LocalDateTime::parse);
+                    case OFFSET_DATE_TIME:
+                        return parse(text, OffsetDateTime::parse);
+                    default:
+                        break;
+                }
+            }
+            throw mismatch(value);
+        }
+
+        private Object parse(String text, Function<String, ?> parser) {
+            try {
+                return parser.apply(text);
+            } catch (DateTimeParseException e) {
+                throw mismatch(text);
             }
         }
+
+        private IllegalArgumentException mismatch(Object value) {
+            return new IllegalArgumentException("must be of type " + this + ", but is " + value);
+        }
+
+        private static boolean isInteger(Object value) {
+            return value instanceof Long || value instanceof Integer || value instanceof Short || value instanceof Byte;
+        }
+
+        /**
+         * Returns the name used in the descriptor.
+         *
+         * @return name in lower case
+         */
+        @Override
+        public String toString() {
+            return name().toLowerCase(Locale.ROOT);
+        }
     }
 
+    private final String name;
     private final String label;
     private final Type type;
+    private final Type itemType;
+    private final List<String> extensions;
+    private final List<Object> choices;
     private final Object defaultValue;
-    private final List<?> choices;
-    private final Map<String, PluginSetting> keys;
-    private final PluginSetting items;
 
-    private PluginSetting(UnmodifiableConfig definition, String label) {
-        this.label = label;
-        this.type = Type.valueOf(PluginDescriptor.requiredString(definition, "type")
-                .toUpperCase(Locale.ROOT).replace('-', '_'));
-        this.keys = type == Type.TABLE ? readSettings(definition.get("keys")) : Map.of();
-        this.items = type == Type.LIST ? new PluginSetting(asTable(definition.get("items"), "items"), "Item") : null;
-        this.choices = readChoices(definition.get("choices"));
-        Object value = definition.get("default");
-        this.defaultValue = value == null ? null : edit(value, null);
+    PluginSetting(DescriptorMap fields) {
+        fields.allowOnly("name", "label", "type", "itemType", "extensions", "choices", "default");
+        this.name = fields.getText("name");
+        this.label = fields.getText("label");
+        this.type = fields.getConstant("type", Type.class);
+        this.itemType = readItemType(fields);
+        this.extensions = readExtensions(fields);
+        this.choices = readChoices(fields);
+        this.defaultValue = fields.get("default").map(value -> {
+            try {
+                return convertValue(value);
+            } catch (IllegalArgumentException e) {
+                throw fields.invalid("default", e.getMessage());
+            }
+        }).orElse(null);
     }
 
-    static Map<String, PluginSetting> readSettings(Object value) {
-        if (value == null) {
-            return Map.of();
+    private Type readItemType(DescriptorMap fields) {
+        if (type != Type.LIST) {
+            if (fields.get("itemType").isPresent()) {
+                throw fields.invalid("itemType", "is allowed only for type list, not " + type);
+            }
+            return type;
         }
-        Map<String, PluginSetting> settings = new LinkedHashMap<>();
-        asTable(value, "settings").valueMap().forEach((key, raw) -> {
-            UnmodifiableConfig definition = asTable(raw, key);
-            settings.put(key, new PluginSetting(definition, PluginDescriptor.requiredString(definition, "label")));
-        });
-        return Collections.unmodifiableMap(settings);
+        Type itemType = fields.getConstant("itemType", Type.class);
+        if (itemType == Type.LIST) {
+            throw fields.invalid("itemType", "must not be list");
+        }
+        return itemType;
     }
 
-    public String label() {
-        return label;
+    private List<String> readExtensions(DescriptorMap fields) {
+        List<String> extensions = new ArrayList<>();
+        for (Object extension : fields.getList("extensions")) {
+            if (itemType != Type.FILE) {
+                throw fields.invalid("extensions", "is allowed only for files, not " + itemType);
+            }
+            if (!(extension instanceof String) || ((String) extension).isBlank() || ((String) extension).startsWith(".")) {
+                throw fields.invalid("extensions", "must contain texts without a leading dot, but has " + extension);
+            }
+            extensions.add((String) extension);
+        }
+        return List.copyOf(extensions);
     }
 
-    public Type type() {
-        return type;
-    }
-
-    public List<?> choices() {
-        return choices;
-    }
-
-    /** Returns a copy of the declared default, or null when the user must enter a value. */
-    public Object defaultValue() {
-        return defaultValue == null ? null : edit(defaultValue, null);
+    private List<Object> readChoices(DescriptorMap fields) {
+        List<Object> choices = new ArrayList<>();
+        for (Object choice : fields.getList("choices")) {
+            try {
+                choices.add(itemType.convert(choice));
+            } catch (IllegalArgumentException e) {
+                throw fields.invalid("choices[" + choices.size() + "]", e.getMessage());
+            }
+        }
+        return List.copyOf(choices);
     }
 
     /**
-     * Validates an edit and returns the value to store. Existing table keys survive omission.
-     * Undeclared keys can appear in the submitted text with their existing values.
+     * Returns the key of the setting.
+     *
+     * @return name, unique in the plugin
      */
-    public Object edit(Object value, Object previous) {
-        return edit(value, previous, label);
+    public String getName() {
+        return name;
     }
 
-    private Object edit(Object value, Object previous, String path) {
-        if (!type.accepts(value)) {
-            throw new IllegalArgumentException(path + " expects " + type.name().toLowerCase(Locale.ROOT));
-        }
-        if (!choices.isEmpty() && choices.stream().noneMatch(choice -> sameValue(choice, value))) {
-            throw new IllegalArgumentException(path + " must be one of " + choices);
-        }
-        if (type == Type.TABLE) {
-            UnmodifiableConfig oldTable = previous instanceof UnmodifiableConfig ? (UnmodifiableConfig) previous : null;
-            Config result = oldTable == null ? Config.inMemory() : Config.copy(oldTable);
-            ((UnmodifiableConfig) value).valueMap().forEach((key, edited) -> {
-                var location = List.of(key);
-                Object old = result.get(location);
-                PluginSetting declared = keys.get(key);
-                if (declared != null) {
-                    if (!result.contains(location) || !sameValue(edited, old)) {
-                        result.set(location, declared.edit(edited, old, path + "." + key));
-                    }
-                } else if (!result.contains(location) || !sameValue(edited, old)) {
-                    throw new IllegalArgumentException(path + "." + key + " is undeclared and read-only");
-                }
-            });
-            return result;
-        }
-        if (type == Type.LIST) {
-            List<?> list = (List<?>) value;
-            List<?> oldList = previous instanceof List<?> ? (List<?>) previous : List.of();
-            int[] previousEntries = matchListEntries(list, oldList, path);
-            List<Object> result = new ArrayList<>();
-            for (int i = 0; i < list.size(); i++) {
-                Object old = previousEntries[i] >= 0 ? oldList.get(previousEntries[i]) : null;
-                result.add(items.edit(list.get(i), old, path + "[" + i + "]"));
-            }
-            return result;
-        }
-        return value;
+    /**
+     * Returns the name of the setting for users.
+     *
+     * @return label
+     */
+    public String getLabel() {
+        return label;
     }
 
-    private int[] matchListEntries(List<?> edited, List<?> previous, String path) {
-        int[] previousEntries = new int[edited.size()];
-        Arrays.fill(previousEntries, -1);
-        if (previous.stream().noneMatch(items::hasReadOnlyValues)) {
-            for (int i = 0; i < Math.min(edited.size(), previous.size()); i++) {
-                previousEntries[i] = i;
-            }
-            return previousEntries;
-        }
-
-        boolean[] used = new boolean[previous.size()];
-        matchEntries(edited, previous, previousEntries, used, PluginSetting::sameValue, false);
-        matchEntries(edited, previous, previousEntries, used, (edit, old) ->
-                sameValue(items.declaredValues(edit), items.declaredValues(old))
-                        && (!items.hasReadOnlyValues(edit) || items.validEdit(edit, old)), true);
-        matchEntries(edited, previous, previousEntries, used, (edit, old) ->
-                items.hasReadOnlyValues(edit) && items.validEdit(edit, old), true);
-
-        long unmatched = Arrays.stream(previousEntries).filter(index -> index < 0).count();
-        int remaining = -1;
-        int remainingCount = 0;
-        boolean hasReadOnlyValues = false;
-        for (int i = 0; i < used.length; i++) {
-            if (!used[i]) {
-                remaining = i;
-                remainingCount++;
-                hasReadOnlyValues |= items.hasReadOnlyValues(previous.get(i));
-            }
-        }
-        if (unmatched > 0 && hasReadOnlyValues) {
-            if (unmatched != 1 || remainingCount != 1) {
-                throw new IllegalArgumentException(path + " has ambiguous edits. Keep read-only keys with their list entries.");
-            }
-            for (int i = 0; i < previousEntries.length; i++) {
-                if (previousEntries[i] < 0) {
-                    previousEntries[i] = remaining;
-                }
-            }
-        }
-        return previousEntries;
+    /**
+     * Returns the type of the setting.
+     *
+     * @return type
+     */
+    public Type getType() {
+        return type;
     }
 
-    private static void matchEntries(List<?> edited, List<?> previous, int[] matches, boolean[] used,
-                                     BiPredicate<Object, Object> match, boolean unique) {
-        for (int i = 0; i < edited.size(); i++) {
-            if (matches[i] >= 0) {
-                continue;
-            }
-            int found = -1;
-            for (int j = 0; j < previous.size(); j++) {
-                if (!used[j] && match.test(edited.get(i), previous.get(j))) {
-                    if (found >= 0) {
-                        found = -1;
-                        break;
-                    }
-                    found = j;
-                    if (!unique) {
-                        break;
-                    }
-                }
-            }
-            if (found >= 0) {
-                matches[i] = found;
-                used[found] = true;
-            }
-        }
+    /**
+     * Returns the type of list items.
+     *
+     * @return type of one item if the setting is a list, otherwise the same as {@link #getType()}
+     */
+    public Type getItemType() {
+        return itemType;
     }
 
-    private boolean hasReadOnlyValues(Object value) {
-        if (type == Type.TABLE && value instanceof UnmodifiableConfig) {
-            return ((UnmodifiableConfig) value).valueMap().entrySet().stream().anyMatch(entry -> {
-                PluginSetting declared = keys.get(entry.getKey());
-                return declared == null || declared.hasReadOnlyValues(entry.getValue());
-            });
-        }
-        return type == Type.LIST && value instanceof List<?> && ((List<?>) value).stream().anyMatch(items::hasReadOnlyValues);
+    /**
+     * Returns file extensions offered when the user looks for a file.
+     *
+     * @return extensions without a leading dot; empty if any file is suitable or the setting is not a file
+     */
+    public List<String> getExtensions() {
+        return extensions;
     }
 
-    private Object declaredValues(Object value) {
-        if (type == Type.TABLE && value instanceof UnmodifiableConfig) {
-            Config declared = Config.inMemory();
-            ((UnmodifiableConfig) value).valueMap().forEach((key, raw) -> {
-                if (keys.containsKey(key)) {
-                    declared.set(List.of(key), keys.get(key).declaredValues(raw));
-                }
-            });
-            return declared;
-        }
-        if (type == Type.LIST && value instanceof List<?>) {
-            return ((List<?>) value).stream().map(items::declaredValues).collect(java.util.stream.Collectors.toList());
-        }
-        return value;
+    /**
+     * Returns the only values the user can choose from. If the setting is a list, they are the choices for each item.
+     *
+     * @return allowed values of the Java type of {@link #getItemType()}; empty if any value is allowed
+     */
+    public List<Object> getChoices() {
+        return choices;
     }
 
-    private boolean validEdit(Object edit, Object old) {
+    /**
+     * Returns the declared default value. emuStudio writes it to the configuration when the plugin is added to a computer.
+     *
+     * @return value as returned by {@link #convert(Object)}, or empty if there is no default
+     */
+    public Optional<Object> getDefault() {
+        return Optional.ofNullable(defaultValue);
+    }
+
+    /**
+     * Checks a value and converts it to the Java type of the setting.
+     * <p>
+     * Besides values of {@link Type#getJavaType()}, it accepts:
+     * <ul>
+     *     <li>{@code Byte}, {@code Short} and {@code Integer} for an integer; these, {@code Long} and {@code Float} for a
+     *     float,</li>
+     *     <li>text for files, directories, and for dates and times in the ISO 8601 format.</li>
+     * </ul>
+     *
+     * @param value value to check
+     * @return value of the Java type of the setting; a list is immutable
+     * @throws IllegalArgumentException if the value has a wrong type, or it is not one of {@link #getChoices()}
+     */
+    public Object convert(Object value) {
         try {
-            edit(edit, old);
-            return true;
-        } catch (IllegalArgumentException invalid) {
-            return false;
+            return convertValue(value);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Setting '" + name + "' " + e.getMessage(), e);
         }
     }
 
-    private List<?> readChoices(Object value) {
-        if (value == null) {
-            return List.of();
+    private Object convertValue(Object value) {
+        if (type != Type.LIST) {
+            return convertItem(value);
         }
-        if (!(value instanceof List<?>) || type == Type.TABLE || type == Type.LIST
-                || !((List<?>) value).stream().allMatch(type::accepts)) {
-            throw new IllegalArgumentException("Expected choices of type " + type + " for " + label);
+        if (!(value instanceof List)) {
+            throw type.mismatch(value);
         }
-        return List.copyOf((List<?>) value);
+        List<Object> items = new ArrayList<>();
+        for (Object item : (List<?>) value) {
+            items.add(convertItem(item));
+        }
+        return List.copyOf(items);
     }
 
-    private static boolean sameValue(Object first, Object second) {
-        if ((first instanceof Integer || first instanceof Long) && (second instanceof Integer || second instanceof Long)) {
-            return ((Number) first).longValue() == ((Number) second).longValue();
+    private Object convertItem(Object value) {
+        Object converted = itemType.convert(value);
+        if (!choices.isEmpty() && !choices.contains(converted)) {
+            throw new IllegalArgumentException("must be one of " + choices + ", but is " + value);
         }
-        return Objects.equals(first, second);
+        return converted;
     }
 
-    private static UnmodifiableConfig asTable(Object value, String key) {
-        if (!(value instanceof UnmodifiableConfig)) {
-            throw new IllegalArgumentException("Expected a table for " + key);
-        }
-        return (UnmodifiableConfig) value;
+    @Override
+    public String toString() {
+        return name + " (" + type + ")";
     }
 }

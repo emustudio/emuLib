@@ -2,56 +2,60 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.compiler;
 
-import net.emustudio.emulib.application.annotations.MemoryAnnotations;
-import net.emustudio.emulib.plugin.compiler.payload.Artifact;
+import net.jcip.annotations.Immutable;
 
-import javax.annotation.concurrent.Immutable;
 import java.nio.file.Path;
-import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalInt;
 
 /**
- * Immutable data from a successful build, independent of the files it produced.
+ * Result of a successful compilation.
  *
- * @param <Payload> immutable program representation supplied by the compiler
+ * @param <P> type of the payload, which should be immutable; for example {@link ByteCode}
  */
 @Immutable
-public final class CompiledProgram<Payload> {
-    private final Payload payload;
+public final class CompiledProgram<P> {
+    private final P payload;
+    private final Path outputFile;
     private final OptionalInt entryPoint;
-    private final List<MemoryAnnotations.Entry> sourceMappings;
-    private final Map<Path, String> sourceTexts;
-    private final List<Artifact> artifacts;
 
-    public CompiledProgram(Payload payload, OptionalInt entryPoint, List<MemoryAnnotations.Entry> sourceMappings,
-                           Map<Path, String> sourceTexts, List<Artifact> artifacts) {
+    /**
+     * Creates a compiled program.
+     *
+     * @param payload    program itself
+     * @param outputFile file into which the compiler saved the program
+     * @param entryPoint address of the first instruction, or empty if the compiler does not know it
+     */
+    public CompiledProgram(P payload, Path outputFile, OptionalInt entryPoint) {
         this.payload = Objects.requireNonNull(payload);
+        this.outputFile = Objects.requireNonNull(outputFile);
         this.entryPoint = Objects.requireNonNull(entryPoint);
-        this.sourceMappings = List.copyOf(sourceMappings);
-        this.sourceTexts = Map.copyOf(sourceTexts);
-        this.artifacts = List.copyOf(artifacts);
     }
 
-    public Payload getPayload() {
+    /**
+     * Returns the program itself.
+     *
+     * @return payload
+     */
+    public P getPayload() {
         return payload;
     }
 
+    /**
+     * Returns the file into which the compiler saved the program.
+     *
+     * @return output file
+     */
+    public Path getOutputFile() {
+        return outputFile;
+    }
+
+    /**
+     * Returns the address of the first instruction. After the memory loaded the program, the next reset sets the CPU to it.
+     *
+     * @return address, or empty if the compiler does not know it
+     */
     public OptionalInt getEntryPoint() {
         return entryPoint;
-    }
-
-    public List<MemoryAnnotations.Entry> getSourceMappings() {
-        return sourceMappings;
-    }
-
-    public Map<Path, String> getSourceTexts() {
-        return sourceTexts;
-    }
-
-    /** Files actually written by the build. The first is the primary artifact. */
-    public List<Artifact> getArtifacts() {
-        return artifacts;
     }
 }

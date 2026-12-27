@@ -2,107 +2,64 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.compiler;
 
-import net.emustudio.emulib.plugin.Plugin;
 import net.emustudio.emulib.io.FileType;
+import net.emustudio.emulib.plugin.Plugin;
 
-import javax.annotation.concurrent.Immutable;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
 
 /**
- * Compiler plugin root interface.
+ * Main interface of a compiler plugin. It is used by emuStudio only; other plugins see the {@link CompilerContext}.
  * <p>
- * Should be implemented by a plugin. There should exist just one implementation.
- * Compilers usually extend {@link AbstractCompiler}.
+ * A compiler should extend {@link AbstractCompiler}.
  */
 public interface Compiler extends Plugin {
 
     /**
-     * Adds compiler listener.
-     *
-     * @param listener compiler listener
-     */
-    void addCompilerListener(CompilerListener listener);
-
-    /**
-     * Removes compiler listener.
-     *
-     * @param listener compiler listener
-     */
-    void removeCompilerListener(CompilerListener listener);
-
-    /**
-     * Compiles the given input file. The compiler clears previous publications before starting
-     * and leaves no publication on failure.
+     * Compiles a source file into an output file. The method returns when the compilation is finished.
      * <p>
-     * If output path is not given, it is derived by replacing the source file extension of the input path.
+     * Errors are reported to {@link CompilerListener listeners}. After a success, the compiler has replaced its annotations
+     * and the program is in the {@link CompilerContext}. After a failure, the compiler has no annotations and the context
+     * has no program. The memory is not changed in either case.
      *
-     * @param inputPath  input file path (source code)
-     * @param outputPath optional output file path
-     * @throws CompileException if compilation fails
+     * @param source source file
+     * @param output output file. Its extension, which is one of {@link #getOutputFileTypes()}, selects the format.
+     * @return true if the source code was compiled
      */
-    void compile(Path inputPath, Optional<Path> outputPath);
-
-    /** Resolves an output path using the preferred extension of the selected type. */
-    default Path outputPath(Path inputPath, FileType type) {
-        return FileType.replaceExtension(inputPath, getSourceFileTypes(), type.getExtensions().get(0));
-    }
+    boolean compile(Path source, Path output);
 
     /**
-     * Creates a lexical analyzer.
+     * Returns types of source files.
      *
-     * @return new lexer object
-     */
-    LexicalAnalyzer createLexer();
-
-    /**
-     * Finds include targets in the current editor text. Compilers resolve them against
-     * the source file using the same rules as during compilation.
-     */
-    default List<IncludeReference> findIncludes(Path sourceFile, String text) {
-        return List.of();
-    }
-
-    /** A resolved include and the half-open UTF-16 range of its filename in the editor text. */
-    @Immutable
-    final class IncludeReference {
-        public final int startOffset;
-        public final int endOffset;
-        public final Path target;
-
-        public IncludeReference(int startOffset, int endOffset, Path target) {
-            if (startOffset < 0 || endOffset <= startOffset) {
-                throw new IllegalArgumentException("Invalid include filename range");
-            }
-            this.startOffset = startOffset;
-            this.endOffset = endOffset;
-            this.target = Objects.requireNonNull(target);
-        }
-    }
-
-    /**
-     * Get source file types supported by the compiler.
-     *
-     * @return supported source file types
+     * @return at least one type
      */
     List<FileType> getSourceFileTypes();
 
     /**
-     * Output file types in preferred order. The first type is the default, and the first
-     * extension of each type is preferred when deriving an output filename.
-     * @return the supported output file types
+     * Returns types of output files.
+     *
+     * @return at least one type. The first extension of the first one is the default.
      */
     List<FileType> getOutputFileTypes();
 
     /**
-     * Determine if automation is supported.
+     * Creates a lexical analyzer for highlighting of source code.
      *
-     * @return true by default
+     * @return new analyzer
      */
-    @Override
-    default boolean isAutomationSupported() {
-        return true;
-    }
+    LexicalAnalyzer createLexer();
+
+    /**
+     * Adds a listener of compilations.
+     *
+     * @param listener listener
+     */
+    void addCompilerListener(CompilerListener listener);
+
+    /**
+     * Removes a listener of compilations.
+     *
+     * @param listener listener; nothing happens if it is not added
+     */
+    void removeCompilerListener(CompilerListener listener);
 }

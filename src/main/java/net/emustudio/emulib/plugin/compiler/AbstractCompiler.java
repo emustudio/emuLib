@@ -2,152 +2,239 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.compiler;
 
-import net.emustudio.emulib.plugin.AbstractPlugin;
-import net.emustudio.emulib.plugin.PluginDescriptor;
 import net.emustudio.emulib.application.ApplicationApi;
-import net.emustudio.emulib.application.settings.PluginSettings;
+import net.emustudio.emulib.application.PluginSettings;
+import net.emustudio.emulib.application.annotations.Annotations;
+import net.emustudio.emulib.plugin.AbstractPlugin;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Optional;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 /**
- * Compiler base. Implements listeners and the compilation workflow:
- * <ol>
- *     <li>listeners are notified about the start; the descriptor's title and version are reported</li>
- *     <li>the output path is resolved using the preferred output file type</li>
- *     <li>{@link #compile(Path, Path)} is called; {@link CompileException} or any other exception is reported
- *     as an error</li>
- *     <li>listeners are notified about the finish</li>
- * </ol>
+ * Base class of a compiler plugin. It implements everything around the compilation: listeners, messages, publishing of the
+ * program and annotations. A compiler implements {@link #compileInternal(Path, Path)}:
+ * <pre>{@code
+ * protected void compileInternal(Path source, Path output) throws IOException {
+ *     Program program = parse(source);           // reports syntax errors
+ *     if (hasErrors()) {
+ *         return;
+ *     }
+ *     IntelHEX hex = generate(program);          // reports other errors, calls annotate(...)
+ *     if (!hasErrors()) {
+ *         hex.generate(output);
+ *         publish(context, new CompiledProgram<>(new ByteCode(hex.getCode()), output, OptionalInt.of(start)));
+ *     }
+ * }
+ * }</pre>
  */
 public abstract class AbstractCompiler extends AbstractPlugin implements Compiler {
-    private final Set<CompilerListener> listeners = new CopyOnWriteArraySet<>();
-    private final Set<AbstractCompilerContext<?>> publishedContexts = new CopyOnWriteArraySet<>();
-    private Build build;
+    private static final Logger LOGGER = LoggerFactory.getLogger(AbstractCompiler.class);
+
+    private final List<CompilerListener> listeners = new CopyOnWriteArrayList<>();
+    private final Set<DefaultCompilerContext<?>> contextsWithProgram = new HashSet<>();
+    private Compilation compilation;
 
     /**
-     * Creates new instance.
+     * Creates the compiler.
      *
-     * @param pluginID       plugin ID
-     * @param applicationApi emuStudio API
-     * @param settings       plugin custom settings
+     * @param pluginId       ID of the plugin
+     * @param applicationApi services of emuStudio
+     * @param settings       settings of the plugin
      */
-    public AbstractCompiler(long pluginID, ApplicationApi applicationApi, PluginSettings settings) {
-        super(pluginID, applicationApi, settings);
+    protected AbstractCompiler(long pluginId, ApplicationApi applicationApi, PluginSettings settings) {
+        super(pluginId, applicationApi, settings);
     }
 
     /**
-     * Compiles the input file into the output file.
-     * <p>
-     * Errors can be reported either by {@link #error(SourceCodePosition, String)} or by throwing an exception.
+     * Compiles a source file. The compilation fails if this method reports at least one error, or if it throws an exception,
+     * which is then reported as an error.
      *
-     * @param input  input file path (source code)
-     * @param output output file path
-     * @throws Exception on compilation error
+     * @param source source file
+     * @param output output file, which has one of the extensions of {@link #getOutputFileTypes()}
+     * @throws CompileException if the source code has an error after which the compiler cannot go on
+     * @throws IOException      if a file cannot be read or written
      */
-    protected abstract void compile(Path input, Path output) throws Exception;
-
-    /** Publishes a successful build through a context owned by this compiler. */
-    protected final <C> void publishProgram(AbstractCompilerContext<C> context, CompiledProgram<C> program) {
-        context.setCompiledProgram(program);
-        publishedContexts.add(context);
-    }
+    protected abstract void compileInternal(Path source, Path output) throws IOException;
 
     @Override
-    public final synchronized void compile(Path inputPath, Optional<Path> outputPath) {
-        if (build != null) throw new IllegalStateException("A build is already in progress");
-        Build current = new Build();
-        build = current;
-        boolean successful = false;
-        try {
-            clearCompiledPrograms();
-            listeners.forEach(CompilerListener::onStart);
-            PluginDescriptor descriptor = getPluginDescriptor();
-            info(descriptor.title() + ", version " + descriptor.version());
-            Path output = outputPath.orElseGet(() -> outputPath(inputPath, getOutputFileTypes().get(0)));
-            compile(inputPath, output);
-            if (current.failed) throw new CompileException("Compilation failed");
-            successful = true;
-        } catch (CompileException failure) {
-            if (!current.failed) error(failure.position, failure.getMessage());
-            throw failure;
-        } catch (Exception cause) {
-            CompileException failure = new CompileException(null, "Compilation error: " + cause, cause);
-            if (!current.failed) error(failure.getMessage());
-            throw failure;
-        } finally {
-            if (!successful) clearCompiledPrograms();
-            build = null;
-            listeners.forEach(CompilerListener::onFinish);
+    public final synchronized boolean compile(Path source, Path output) {
+        if (compilation != null) {
+            throw new IllegalStateException("A listener must not start another compilation");
         }
-    }
-
-    private void clearCompiledPrograms() {
-        publishedContexts.forEach(AbstractCompilerContext::clearCompiledProgram);
-        publishedContexts.clear();
+        Compilation current = new Compilation();
+        compilation = current;
+        try {
+            notifyListeners(CompilerListener::onStart);
+            info(getDescriptor().getTitle() + ", version " + getDescriptor().getVersion());
+            tryCompile(source, output);
+            finish(current);
+        } finally {
+            compilation = null;
+        }
+        notifyListeners(listener -> listener.onFinish(!current.failed));
+        return !current.failed;
     }
 
     @Override
-    public void addCompilerListener(CompilerListener listener) {
-        listeners.add(listener);
+    public final void addCompilerListener(CompilerListener listener) {
+        listeners.add(Objects.requireNonNull(listener));
     }
 
     @Override
-    public void removeCompilerListener(CompilerListener listener) {
+    public final void removeCompilerListener(CompilerListener listener) {
         listeners.remove(listener);
     }
 
-    /** Reads UTF-8 source and captures the exact content supplied to the compiler. */
-    protected final String readSource(Path path) throws IOException {
-        Path normalized = path.toAbsolutePath().normalize();
-        String text = build.sourceTexts.get(normalized);
-        if (text == null) {
-            text = Files.readString(path);
-            build.sourceTexts.put(normalized, text);
-        }
-        return text;
-    }
-
-    /** Returns the exact source text read during this build. */
-    protected final Map<Path, String> sourceTexts() {
-        return Map.copyOf(build.sourceTexts);
-    }
-
-    protected void error(String message) {
-        error(null, message);
+    /**
+     * Makes the compiled program available in a context. Other plugins see it only after the compilation succeeds.
+     *
+     * @param context context of this compiler
+     * @param program compiled program
+     * @param <P>     type of the payload
+     */
+    protected final <P> void publish(DefaultCompilerContext<P> context, CompiledProgram<P> program) {
+        Objects.requireNonNull(program);
+        Compilation current = getCompilation();
+        current.publications.add(() -> context.setCompiledProgram(program));
+        current.contexts.add(context);
     }
 
     /**
-     * @param position source position, or null
-     * @param message  message
+     * Adds an annotation of the compiled program. It replaces annotations of the previous program only after the compilation
+     * succeeds.
+     *
+     * @param start  first address
+     * @param end    address after the last one
+     * @param kind   kind, usually {@link Annotations.Kind#LABEL} or {@link Annotations.Kind#SOURCE}
+     * @param text   text
+     * @param source position in the source file, or null if there is none
+     * @throws IllegalArgumentException if {@code start} is negative, or {@code end} is not greater than {@code start}
      */
-    protected void error(SourceCodePosition position, String message) {
+    protected final void annotate(int start, int end, Annotations.Kind kind, String text, SourceCodePosition source) {
+        Objects.requireNonNull(kind);
+        Objects.requireNonNull(text);
+        if (start < 0 || end <= start) {
+            throw new IllegalArgumentException("Invalid address range of an annotation: from " + start + " to " + end);
+        }
+        getCompilation().annotations.add(annotations -> annotations.add(start, end, kind, text, source));
+    }
+
+    /**
+     * Tells whether the current compilation has already failed.
+     *
+     * @return true if an error was reported
+     */
+    protected final boolean hasErrors() {
+        return getCompilation().failed;
+    }
+
+    /**
+     * Reports a message to the user.
+     *
+     * @param message message
+     */
+    protected final void report(CompilerMessage message) {
+        if (message.getType() == CompilerMessage.Type.ERROR) {
+            getCompilation().failed = true;
+        }
+        notifyListeners(listener -> listener.onMessage(message));
+    }
+
+    /**
+     * Reports an error in the source code. The compilation fails, but it can go on and find other errors.
+     *
+     * @param message  message
+     * @param position position in the source code, or null if there is none
+     */
+    protected final void error(String message, SourceCodePosition position) {
         report(new CompilerMessage(CompilerMessage.Type.ERROR, message, position));
     }
 
-    protected void warning(String message) {
-        report(new CompilerMessage(CompilerMessage.Type.WARNING, message, null));
+    /**
+     * Reports a warning.
+     *
+     * @param message  message
+     * @param position position in the source code, or null if there is none
+     */
+    protected final void warning(String message, SourceCodePosition position) {
+        report(new CompilerMessage(CompilerMessage.Type.WARNING, message, position));
     }
 
-    protected void info(String message) {
+    /**
+     * Reports an information.
+     *
+     * @param message message
+     */
+    protected final void info(String message) {
         report(new CompilerMessage(CompilerMessage.Type.INFO, message, null));
     }
 
-    private void report(CompilerMessage message) {
-        if (build != null && message.getType() == CompilerMessage.Type.ERROR) {
-            build.failed = true;
+    private void tryCompile(Path source, Path output) {
+        try {
+            if (getOutputFileTypes().stream().noneMatch(type -> type.matches(output))) {
+                error("Unknown type of the output file: " + output, null);
+                return;
+            }
+            compileInternal(source, output);
+        } catch (CompileException e) {
+            error(e.getMessage(), e.getPosition().orElse(null));
+        } catch (IOException e) {
+            LOGGER.debug("Compilation failed", e);
+            error("Compilation failed: " + e, null);
+        } catch (Throwable e) {
+            // For example, recursive parsers overflow the stack if expressions are nested too deeply. The compilation must
+            // always finish, because listeners wait for it.
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            LOGGER.error("Unexpected error of the compiler", e);
+            error("Unexpected error of the compiler: " + e, null);
         }
-        listeners.forEach(listener -> listener.onMessage(message));
     }
 
-    private static final class Build {
-        private final Map<Path, String> sourceTexts = new HashMap<>();
+    private void finish(Compilation current) {
+        Annotations annotations = applicationApi.getAnnotations();
+        annotations.removeAll();
+        contextsWithProgram.forEach(context -> context.setCompiledProgram(null));
+        contextsWithProgram.clear();
+
+        if (!current.failed) {
+            current.annotations.forEach(annotation -> annotation.accept(annotations));
+            current.publications.forEach(Runnable::run);
+            contextsWithProgram.addAll(current.contexts);
+        }
+    }
+
+    private Compilation getCompilation() {
+        if (compilation == null) {
+            throw new IllegalStateException("The compiler is not compiling");
+        }
+        return compilation;
+    }
+
+    private void notifyListeners(Consumer<CompilerListener> notification) {
+        for (CompilerListener listener : listeners) {
+            try {
+                notification.accept(listener);
+            } catch (Throwable e) { // the compilation must finish, and other listeners must learn about it
+                LOGGER.error("Compiler listener failed", e);
+            }
+        }
+    }
+
+    private static final class Compilation {
+        private final List<Consumer<Annotations>> annotations = new ArrayList<>();
+        private final List<Runnable> publications = new ArrayList<>();
+        private final Set<DefaultCompilerContext<?>> contexts = new HashSet<>();
         private boolean failed;
     }
 }

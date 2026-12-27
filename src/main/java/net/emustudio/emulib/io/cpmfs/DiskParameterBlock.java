@@ -2,8 +2,6 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.io.cpmfs;
 
-import com.electronwill.nightconfig.core.Config;
-
 import java.util.OptionalInt;
 
 /**
@@ -197,23 +195,16 @@ public class DiskParameterBlock {
         return (int) (Math.log(blm + 1) / Math.log(2));
     }
 
-    // Reads [format.dpb]. Either bsh or blm is required; exm is optional. Package-private to keep night-config
-    // out of the public API.
-    static DiskParameterBlock fromConfig(Config config) {
-        int driveSpt = config.get("driveSpt");
-        int spt = config.get("spt");
-        OptionalInt bsh = config.getOptionalInt("bsh");
-        OptionalInt blm = config.getOptionalInt("blm");
-        int dsm = config.get("dsm");
-        int drm = config.get("drm");
-        int al0 = config.getInt("al0") & 0xFF;
-        int al1 = config.getInt("al1") & 0xFF;
-        int ofs = config.get("ofs");
-
-        int blockShift = bsh.orElseGet(() -> blockShift(blm.orElseThrow()));
-        int blockMask = bsh.isPresent() ? (1 << blockShift) - 1 : blm.orElseThrow();
+    // Either bsh or blm is required; exm is optional.
+    static DiskParameterBlock fromCatalog(CatalogMap dpb) {
+        OptionalInt bsh = dpb.getOptionalInt("bsh");
+        int blockMask = bsh.isPresent() ? (1 << bsh.getAsInt()) - 1 : dpb.getInt("blm");
         return new DiskParameterBlock(
-                driveSpt, spt, blockShift, blockMask, dsm, drm, al0, al1, ofs, config.getOptionalInt("exm")
+                dpb.getInt("driveSpt"), dpb.getInt("spt"),
+                bsh.orElseGet(() -> blockShift(blockMask)), blockMask,
+                dpb.getInt("dsm"), dpb.getInt("drm"),
+                dpb.getInt("al0") & 0xFF, dpb.getInt("al1") & 0xFF,
+                dpb.getInt("ofs"), dpb.getOptionalInt("exm")
         );
     }
 

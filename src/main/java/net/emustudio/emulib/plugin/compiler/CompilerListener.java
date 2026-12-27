@@ -3,27 +3,29 @@
 package net.emustudio.emulib.plugin.compiler;
 
 /**
- * Compiler listener. Only {@link #onMessage(CompilerMessage)} is mandatory.
+ * Listener of a compilation. The compiler calls it on the thread which called {@link Compiler#compile}.
  */
-@FunctionalInterface
 public interface CompilerListener {
 
     /**
-     * Called when a compilation begins.
+     * The compilation started.
      */
     default void onStart() {
     }
 
     /**
-     * Called when the compiler emits a message.
+     * The compiler has a message for the user.
      *
-     * @param message message from the compiler
+     * @param message message
      */
-    void onMessage(CompilerMessage message);
+    default void onMessage(CompilerMessage message) {
+    }
 
     /**
-     * Called when a compilation finishes (successfully or not).
+     * The compilation finished. The compiled program and the annotations are already available.
+     *
+     * @param successful false if the source code could not be compiled
      */
-    default void onFinish() {
+    default void onFinish(boolean successful) {
     }
 }

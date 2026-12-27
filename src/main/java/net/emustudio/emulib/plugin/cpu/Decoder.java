@@ -2,25 +2,19 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.cpu;
 
-import javax.annotation.concurrent.NotThreadSafe;
-
 /**
- * An instruction decoder interface.
+ * Decoder of instructions. The debugger uses it to show the program.
  */
-@SuppressWarnings("unused")
-@NotThreadSafe
 public interface Decoder {
-    /**
-     * Decodes an instruction.
-     *
-     * Callers must serialize access unless the implementation documents concurrent decoding.
-     * A returned instruction is immutable even after the memory changes.
-     *
-     * @param address the logical address of the start of the instruction
-     * @return the decoded instruction object
-     * @throws InvalidInstructionException when decoding is not successful
-     * @throws IndexOutOfBoundsException when required instruction cells are unavailable
-     */
-    DecodedInstruction decode(int address) throws InvalidInstructionException, IndexOutOfBoundsException;
 
+    /**
+     * Decodes an instruction. It must not have side effects, so it reads the memory with
+     * {@link net.emustudio.emulib.plugin.memory.MemoryContext#peek(int)}. Any thread can call it.
+     *
+     * @param address address of the first cell of the instruction
+     * @return decoded instruction
+     * @throws InvalidInstructionException if there is no valid instruction
+     * @throws IndexOutOfBoundsException   if the memory ends before the end of the instruction
+     */
+    DecodedInstruction decode(int address) throws InvalidInstructionException;
 }

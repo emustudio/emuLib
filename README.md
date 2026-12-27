@@ -1,25 +1,20 @@
 # emuLib
 ![emuLib Build](https://github.com/emustudio/emuLib/workflows/emuLib%20Build/badge.svg)
-![Maven Central Version](https://img.shields.io/maven-central/v/net.emustudio/emulib)
+[![Maven Central](https://maven-badges.herokuapp.com/maven-central/net.emustudio/emulib/badge.svg)](https://maven-badges.herokuapp.com/maven-central/net.emustudio/emulib)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 
-emuLib is the shared runtime library used by [emuStudio](https://github.com/emustudio/emuStudio) and its plugins.
-It provides the public plugin API, runtime services, UI helpers, and reusable utility classes used across the emuStudio ecosystem.
+emuLib is the API between [emuStudio](https://github.com/emustudio/emuStudio), a universal emulation platform, and its
+plugins. It also has helpers which plugins would otherwise have to write themselves.
 
-`develop` is the default branch and the target for feature and fix pull requests. `main` tracks stable releases.
+## Documentation
 
-## What Is Included
-
-- Plugin contracts and base classes for CPU, memory, compiler, and device plugins
-- Runtime APIs for application integration, settings, context registration, and inter-plugin communication
-- Utility classes for number conversion, radix formatting, Intel HEX handling, threading, and strings
-- Swing-oriented UI helpers and reusable debugger table components
-
-Packages under `net.emustudio.emulib` are public API by default. Packages named `internal` explicitly mark private API that must not be used by emuLib consumers, including plugins and the emuStudio application.
+- [How to write a plugin](docs/plugins.adoc), with a complete compiler, CPU, memory and device
+- [Architecture](docs/architecture.adoc): design rules, lifecycle, threads and other things which happen at runtime
+- [Developer documentation of emuStudio](https://www.emustudio.net/documentation/developer/introduction/)
 
 ## Usage
 
-For Maven:
+For Maven, use:
 
 ```xml
 <dependency>
@@ -29,77 +24,36 @@ For Maven:
 </dependency>
 ```
 
-For Gradle:
+For Gradle, use:
 
 ```groovy
 implementation 'net.emustudio:emulib:13.0.0-SNAPSHOT'
 ```
 
-### Compatibility
+The library needs Java 11 or newer. emuStudio provides it to plugins at runtime, so plugins must not bundle it.
 
-- The library itself targets Java 11 bytecode.
-- The Gradle wrapper in this repository is Gradle 9, which requires Java 17 or newer to run local builds.
+Version 13 is not compatible with version 12. Until version 9.0.0, emuLib used the group `net.sf.emustudio` and
+artifact `emuLib`.
 
-### Deployment
+## Packages
 
-When bundled manually, place the library in the `lib/` directory of the emuStudio installation.
+All packages are in `net.emustudio.emulib`.
 
-Example:
-
-```text
-emuStudio/lib/emulib.jar
-```
-
-## Building Locally
-
-Run tests:
-
-```bash
-./gradlew test
-```
-
-Generate Javadoc:
-
-```bash
-./gradlew javadoc
-```
-
-If Gradle fails with a JVM version error, point `JAVA_HOME` to a JDK 17+ installation before running the wrapper.
-
-## Package Overview
-
-- `net.emustudio.emulib.plugin`
-  Contracts, base classes, and implementation helpers for plugins
-- `net.emustudio.emulib.application`
-  Host services implemented by emuStudio and called by plugins
-- `net.emustudio.emulib.application.annotations`
-  Live annotations shared through the host application
-- `net.emustudio.emulib`
-  General-purpose bit, number, radix, locking, sleep, and unchecked-call utilities
-- `net.emustudio.emulib.io`, `net.emustudio.emulib.io.audio`, `net.emustudio.emulib.io.recording`
-  APIs for file formats, I/O, audio playback, and media recording
-- `net.emustudio.emulib.ui`
-  Shared UI constants, icons, and reusable Swing components
-
-See the [C4 architecture documentation](docs/architecture.adoc) for ownership,
-dependency direction, and runtime interaction diagrams.
-
-## Performance Considerations
-
-The table below groups helper methods by asymptotic cost.
-
-- `n` = input array length
-- `L` = emitted string length
-- `s` = input string length
-
-| Methods | Time complexity |
+| Package | Content |
 | --- | --- |
-| `Bits(int, int)`, `Bits.toBytes()`, `Bits.reverseBytes()`, `Bits.reverseBits()`, `Bits.absolute()`, `Bits.shiftLeft()`, `Bits.shiftRight()`<br>`Numbers.reverseBits(...)`, `Numbers.readBits(...)`, `Numbers.readInt(...)`, `Numbers.writeInt(...)`, `Numbers.bcd2bin(...)`, `Numbers.bin2bcd(...)` | `O(1)` |
-| `Numbers.nativeBytesToBytes(...)` | `O(n)` |
-| `Numbers.formatHex(...)`, `Numbers.formatBinary(...)` | `O(L)` |
-| `Numbers.parseRadix(...)` | `O(s)` |
+| `plugin`, `plugin.compiler`, `plugin.cpu`, `plugin.memory`, `plugin.device` | Interfaces and base classes of plugins, their contexts and the descriptor `plugin.yaml` |
+| `application`, `application.plugins`, `application.annotations`, `application.debugging` | Services which emuStudio offers to plugins: context pool, settings, machine control, annotations of memory addresses, debugging, console |
+| `ui` | Windows, widgets and dialogs which work both in a graphical window and in a terminal |
+| `io`, `io.audio`, `io.recording`, `io.cpmfs` | Intel HEX, tapes, sound, video recording, CP/M disks |
+| `number` | Parsing and formatting of numbers, bit operations |
+| `emulation` | Clock of the CPU, precise sleeping, locks |
 
-## Getting Started With Plugin Development
+## Building
 
-For full plugin development documentation, see the emuStudio developer guide:
-<https://www.emustudio.net/documentation/developer/introduction/>.
+Gradle needs JDK 17 or newer.
+
+```bash
+./gradlew build      # compiles and runs tests
+./gradlew javadoc    # build/docs/javadoc
+./gradlew doc        # docs/output
+```

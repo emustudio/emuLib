@@ -2,65 +2,86 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.compiler;
 
-import javax.annotation.concurrent.Immutable;
+import net.jcip.annotations.Immutable;
+
 import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Messages are passed to compiler listeners when the compiler wishes to say something.
+ * A message of the compiler for the user.
  */
 @Immutable
 public final class CompilerMessage {
 
+    /**
+     * How serious a message is.
+     */
     public enum Type {
-        ERROR, WARNING, INFO
+        /**
+         * The source code cannot be compiled.
+         */
+        ERROR,
+        /**
+         * The source code can be compiled, but the user should check it.
+         */
+        WARNING,
+        /**
+         * Everything else.
+         */
+        INFO
     }
 
     private final Type type;
-    private final String message;
+    private final String text;
     private final SourceCodePosition position;
 
     /**
-     * @param type     message type
-     * @param message  message text
-     * @param position source position, or null if the message is not related to a source position
+     * Creates a message.
+     *
+     * @param type     type
+     * @param text     text
+     * @param position position in the source code, or null if the message does not have any
      */
-    public CompilerMessage(Type type, String message, SourceCodePosition position) {
+    public CompilerMessage(Type type, String text, SourceCodePosition position) {
         this.type = Objects.requireNonNull(type);
-        this.message = Objects.requireNonNull(message);
+        this.text = Objects.requireNonNull(text);
         this.position = position;
     }
 
     /**
-     * @return message text prefixed with the source position, if present
+     * Returns the type.
+     *
+     * @return type
      */
-    public String getFormattedMessage() {
-        return position == null ? message : position + " " + message;
+    public Type getType() {
+        return type;
     }
 
     /**
-     * @return source position, if present
+     * Returns the text without the position.
+     *
+     * @return text
+     */
+    public String getText() {
+        return text;
+    }
+
+    /**
+     * Returns the position in the source code.
+     *
+     * @return position, or empty if the message does not have any
      */
     public Optional<SourceCodePosition> getPosition() {
         return Optional.ofNullable(position);
     }
 
     /**
-     * @return message text
+     * Returns the message for the user.
+     *
+     * @return for example {@code program.asm:3:1: Unknown instruction}
      */
-    public String getMessage() {
-        return message;
-    }
-
-    /**
-     * @return message type
-     */
-    public Type getType() {
-        return type;
-    }
-
     @Override
     public String toString() {
-        return getFormattedMessage();
+        return position == null ? text : position + ": " + text;
     }
 }

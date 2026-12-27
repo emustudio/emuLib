@@ -2,66 +2,121 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin;
 
-import com.electronwill.nightconfig.core.UnmodifiableConfig;
-import com.electronwill.nightconfig.toml.TomlParser;
 import org.junit.Test;
 
-import java.io.IOException;
-import java.io.StringReader;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Optional;
 
-import static org.junit.Assert.*;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 public class PluginSettingTest {
-    private static final String ORIGINAL = "[{ name = \"alpha\", legacy = 1 }, { name = \"beta\", legacy = 2 }]";
 
     @Test
-    public void movingTableEntriesKeepsReadOnlyValuesWithTheirOriginalEntry() throws Exception {
-        PluginSetting definition = tableList();
-        Object previous = parseValue(ORIGINAL);
-
-        assertEquals(List.of(2, 1), legacyValues(definition.edit(
-                parseValue("[{ name = \"beta\" }, { name = \"alpha\" }]"), previous)));
-        assertEquals(List.of(2, 1), legacyValues(definition.edit(
-                parseValue("[{ name = \"updated\", legacy = 2 }, { name = \"alpha\", legacy = 1 }]"), previous)));
-        assertEquals(List.of(1, 2), legacyValues(definition.edit(
-                parseValue("[{ name = \"beta\", legacy = 1 }, { name = \"alpha\", legacy = 2 }]"), previous)));
-        assertEquals(List.of(1), legacyValues(definition.edit(
-                parseValue("[{ name = \"beta\", legacy = 1 }]"), previous)));
-        assertEquals(List.of(1, 2), legacyValues(previous));
+    public void testDefaultsHaveJavaTypes() {
+        assertDefault("abc", "type: string, default: abc");
+        assertDefault(9600L, "type: integer, default: 9600");
+        assertDefault(255L, "type: integer, default: 0xFF");
+        assertDefault(1.5, "type: float, default: 1.5");
+        assertDefault(2000.0, "type: float, default: 2000");
+        assertDefault(true, "type: boolean, default: true");
+        assertDefault(Path.of("a/b.txt"), "type: file, default: a/b.txt");
+        assertDefault(Path.of("a"), "type: directory, default: a");
+        assertDefault(LocalDate.of(1975, 1, 31), "type: local_date, default: 1975-01-31");
+        assertDefault(LocalTime.of(23, 59, 59), "type: local_time, default: '23:59:59'");
+        assertDefault(LocalDateTime.of(1975, 1, 31, 23, 59, 59), "type: local_date_time, default: '1975-01-31T23:59:59'");
+        assertDefault(OffsetDateTime.parse("1975-01-31T23:59:59+01:00"),
+                "type: offset_date_time, default: '1975-01-31T23:59:59+01:00'");
+        assertDefault(List.of(Path.of("a"), Path.of("b")), "type: list, itemType: file, default: [a, b]");
     }
 
     @Test
-    public void rejectsAmbiguousListEditsAndNewUndeclaredKeys() throws Exception {
-        PluginSetting definition = tableList();
-        Object previous = parseValue(ORIGINAL);
-        assertThrows(IllegalArgumentException.class, () -> definition.edit(
-                parseValue("[{ name = \"first\" }, { name = \"second\" }]"), previous));
-        assertThrows(IllegalArgumentException.class, () -> definition.edit(
-                parseValue("[{ name = \"alpha\", legacy = 99 }, { name = \"beta\", legacy = 2 }]"), previous));
-        assertThrows(IllegalArgumentException.class, () -> definition.edit(
-                parseValue("[{ name = 3 }]"), null));
+    public void testMissingOptionalKeys() {
+        PluginSetting setting = parse("type: string");
+
+        assertEquals("x", setting.getName());
+        assertEquals("X", setting.getLabel());
+        assertEquals(PluginSetting.Type.STRING, setting.getType());
+        assertEquals(PluginSetting.Type.STRING, setting.getItemType());
+        assertEquals(List.of(), setting.getExtensions());
+        assertEquals(List.of(), setting.getChoices());
+        assertEquals(Optional.empty(), setting.getDefault());
     }
 
-    private static PluginSetting tableList() throws IOException {
-        return descriptor("[settings.entries]\nlabel = \"Entries\"\ntype = \"list\"\n"
-                + "[settings.entries.items]\ntype = \"table\"\n"
-                + "[settings.entries.items.keys.name]\nlabel = \"Name\"\ntype = \"string\"")
-                .settings().get("entries");
+    @Test
+    public void testChoices() {
+        PluginSetting setting = parse("type: float, choices: [1, 2.5], default: 1");
+
+        assertEquals(List.of(1.0, 2.5), setting.getChoices());
+        assertEquals(1.0, setting.convert(1));
+        assertEquals("Setting 'x' must be one of [1.0, 2.5], but is 3",
+                assertThrows(IllegalArgumentException.class, () -> setting.convert(3)).getMessage());
     }
 
-    private static PluginDescriptor descriptor(String declarations) throws IOException {
-        return PluginDescriptor.parse(new StringReader(
-                "pluginClass = \"example.Root\"\ntype = \"device\"\ntitle = \"Example\"\n" + declarations));
+    @Test
+    public void testChoicesAndExtensionsApplyToListItems() {
+        PluginSetting numbers = parse("type: list, itemType: integer, choices: [1, 2]");
+        assertEquals(PluginSetting.Type.INTEGER, numbers.getItemType());
+        assertEquals(List.of(2L, 1L, 1L), numbers.convert(List.of(2, 1L, (short) 1)));
+        assertThrows(IllegalArgumentException.class, () -> numbers.convert(List.of(1, 3)));
+
+        assertEquals(List.of("rom", "bin"), parse("type: list, itemType: file, extensions: [rom, bin]").getExtensions());
     }
 
-    private static Object parseValue(String text) {
-        return new TomlParser().parse("value = " + text).get("value");
+    @Test
+    public void testConvertRejectsWrongTypes() {
+        assertNotConvertible("type: string", 1);
+        assertNotConvertible("type: integer", 1.0);
+        assertNotConvertible("type: integer", "1");
+        assertNotConvertible("type: float", "1.0");
+        assertNotConvertible("type: boolean", "true");
+        assertNotConvertible("type: file", 1);
+        assertNotConvertible("type: local_date", "31. 1. 1975");
+        assertNotConvertible("type: list, itemType: string", "a");
+        assertNotConvertible("type: list, itemType: string", Arrays.asList("a", null));
+        assertNotConvertible("type: string", null);
     }
 
-    private static List<Integer> legacyValues(Object value) {
-        return ((List<?>) value).stream().map(table -> ((UnmodifiableConfig) table).getInt("legacy"))
-                .collect(Collectors.toList());
+    @Test
+    public void testErrors() {
+        assertInvalid("label: X", "'settings[0].type' is missing");
+        assertInvalid("type: number", "'settings[0].type' is unknown: number");
+        assertInvalid("type: integer, default: abc", "'settings[0].default' must be of type integer, but is abc");
+        assertInvalid("type: integer, choices: [1, b]", "'settings[0].choices[1]' must be of type integer, but is b");
+        assertInvalid("type: integer, choices: [1], default: 2", "'settings[0].default' must be one of [1], but is 2");
+        assertInvalid("type: string, extensions: [txt]", "'settings[0].extensions' is allowed only for files");
+        assertInvalid("type: file, extensions: [.txt]", "'settings[0].extensions' must contain texts without a leading dot");
+        assertInvalid("type: string, itemType: string", "'settings[0].itemType' is allowed only for type list");
+        assertInvalid("type: list", "'settings[0].itemType' is missing");
+        assertInvalid("type: list, itemType: list", "'settings[0].itemType' must not be list");
+        assertInvalid("type: list, itemType: string, default: a", "'settings[0].default' must be of type list, but is a");
+        assertInvalid("type: string, tooltip: a", "'settings[0].tooltip' is not a known key");
+    }
+
+    private static void assertDefault(Object expected, String fields) {
+        assertEquals(Optional.of(expected), parse(fields).getDefault());
+    }
+
+    private static void assertNotConvertible(String fields, Object value) {
+        PluginSetting setting = parse(fields);
+        assertThrows(IllegalArgumentException.class, () -> setting.convert(value));
+    }
+
+    private static void assertInvalid(String fields, String reason) {
+        String message = assertThrows(IllegalArgumentException.class, () -> parse(fields)).getMessage();
+        assertTrue(message, message.contains(reason));
+    }
+
+    private static PluginSetting parse(String fields) {
+        String label = fields.startsWith("label") ? "" : "label: X, ";
+        return PluginDescriptor.parse("type: memory\npluginClass: a.Memory\ntitle: Memory\nversion: 1.0.0\n"
+                + "settings: [{name: x, " + label + fields + "}]\n", "plugin.yaml").getSettings().get(0);
     }
 }

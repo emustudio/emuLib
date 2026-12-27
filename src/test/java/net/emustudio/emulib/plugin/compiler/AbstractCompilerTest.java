@@ -3,234 +3,380 @@
 package net.emustudio.emulib.plugin.compiler;
 
 import net.emustudio.emulib.application.ApplicationApi;
+import net.emustudio.emulib.application.InMemoryPluginSettings;
+import net.emustudio.emulib.application.annotations.Annotation;
+import net.emustudio.emulib.application.annotations.Annotations;
+import net.emustudio.emulib.application.annotations.InMemoryAnnotations;
+import net.emustudio.emulib.emulation.Unchecked;
 import net.emustudio.emulib.io.FileType;
-import net.emustudio.emulib.application.settings.PluginSettings;
-import net.emustudio.emulib.plugin.compiler.payload.ByteCode;
-import net.emustudio.emulib.plugin.compiler.payload.Artifact;
+import net.emustudio.emulib.plugin.PluginDescriptor;
+import org.easymock.EasyMock;
 import org.junit.Before;
-import org.junit.Rule;
 import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.function.Consumer;
-import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
-import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 public class AbstractCompilerTest {
+    private static final Path SOURCE = Path.of("program.asm");
+    private static final Path OUTPUT = Path.of("program.hex");
+    private static final SourceCodePosition POSITION = new SourceCodePosition(SOURCE, 3, 0);
 
-    static class TestCompiler extends AbstractCompiler {
-        Exception toThrow;
-        boolean reportsFailure;
-        Path selectedOutput;
-        AbstractCompilerContext<ByteCode> publication;
-        byte[] byteCode = {0};
+    private final InMemoryAnnotations annotations = new InMemoryAnnotations(1);
+    private final DefaultCompilerContext<String> context = new DefaultCompilerContext<>();
+    private final List<String> events = new ArrayList<>();
+    private TestCompiler compiler;
 
-        TestCompiler(long pluginID, ApplicationApi applicationApi, PluginSettings settings) {
-            super(pluginID, applicationApi, settings);
+    @Before
+    public void setUp() {
+        ApplicationApi applicationApi = EasyMock.createNiceMock(ApplicationApi.class);
+        EasyMock.expect(applicationApi.getAnnotations()).andReturn(annotations).anyTimes();
+        EasyMock.replay(applicationApi);
+
+        compiler = new TestCompiler(applicationApi);
+        compiler.addCompilerListener(new RecordingListener());
+    }
+
+    @Test
+    public void testSuccessfulCompilation() {
+        compiler.compilation = (source, output) -> {
+            assertEquals(SOURCE, source);
+            compiler.annotate(0, 2, Annotations.Kind.SOURCE, "mov a, b", POSITION);
+            compiler.publish(context, program("code", output));
+            compiler.warning("Careful", POSITION);
+            assertFalse(compiler.hasErrors());
+
+            assertEquals(Optional.empty(), context.getCompiledProgram());
+            assertEquals(List.of(), annotations.getAll());
+        };
+
+        assertTrue(compiler.compile(SOURCE, OUTPUT));
+
+        assertEquals(List.of("start", "INFO Test compiler, version 1.0.0", "WARNING program.asm:3:1: Careful",
+                "finish true"), events);
+        CompiledProgram<String> program = context.getCompiledProgram().orElseThrow();
+        assertEquals("code", program.getPayload());
+        assertEquals(OUTPUT, program.getOutputFile());
+        assertEquals(OptionalInt.of(1), program.getEntryPoint());
+
+        Annotation annotation = annotations.getAll().get(0);
+        assertEquals("mov a, b", annotation.getText());
+        assertEquals(Optional.of(POSITION), annotation.getSource());
+    }
+
+    @Test
+    public void testProgramAndAnnotationsAreVisibleInOnFinish() {
+        compiler.compilation = this::compileSuccessfully;
+        compiler.addCompilerListener(new RecordingListener() {
+            @Override
+            public void onFinish(boolean successful) {
+                events.add("program " + context.getCompiledProgram().isPresent() + ", annotations "
+                        + annotations.getAll().size());
+            }
+        });
+
+        compiler.compile(SOURCE, OUTPUT);
+
+        assertTrue(events.toString(), events.contains("program true, annotations 1"));
+    }
+
+    @Test
+    public void testNextCompilationReplacesTheProgramAndAnnotations() {
+        annotations.add(Annotation.ofUser(0, 1, Annotations.Kind.COMMENT, "note of the user"));
+        compiler.compilation = this::compileSuccessfully;
+        compiler.compile(SOURCE, OUTPUT);
+        compiler.compilation = (source, output) -> {
+            compiler.annotate(5, 6, Annotations.Kind.LABEL, "second", POSITION);
+            compiler.publish(context, program("second", output));
+        };
+
+        compiler.compile(SOURCE, OUTPUT);
+
+        assertEquals("second", context.getCompiledProgram().orElseThrow().getPayload());
+        assertEquals(List.of("note of the user", "second"), annotationTexts());
+    }
+
+    @Test
+    public void testFailedCompilationRemovesTheProgramAndAnnotations() {
+        annotations.add(Annotation.ofUser(0, 1, Annotations.Kind.COMMENT, "note of the user"));
+        compiler.compilation = this::compileSuccessfully;
+        compiler.compile(SOURCE, OUTPUT);
+        events.clear();
+        compiler.compilation = (source, output) -> {
+            compiler.error("First", POSITION);
+            compiler.error("Second", null);
+            assertTrue(compiler.hasErrors());
+            compileSuccessfully(source, output);
+        };
+
+        assertFalse(compiler.compile(SOURCE, OUTPUT));
+
+        assertEquals(List.of("start", "INFO Test compiler, version 1.0.0", "ERROR program.asm:3:1: First",
+                "ERROR Second", "finish false"), events);
+        assertEquals(Optional.empty(), context.getCompiledProgram());
+        assertEquals(List.of("note of the user"), annotationTexts());
+    }
+
+    @Test
+    public void testExceptionsAreErrors() {
+        assertFails(new CompileException("Unknown symbol", POSITION), "ERROR program.asm:3:1: Unknown symbol");
+        assertFails(new CompileException("Unknown symbol"), "ERROR Unknown symbol");
+        assertFails(new IOException("disk"), "ERROR Compilation failed: java.io.IOException: disk");
+        assertFails(new IllegalStateException("bug"),
+                "ERROR Unexpected error of the compiler: java.lang.IllegalStateException: bug");
+    }
+
+    @Test
+    public void testStackOverflowIsError() {
+        compiler.compilation = (source, output) -> {
+            throw new StackOverflowError();
+        };
+
+        assertFalse(compiler.compile(SOURCE, OUTPUT));
+        assertEquals("finish false", events.get(events.size() - 1));
+    }
+
+    @Test
+    public void testErrorsOfJavaAreErrors() {
+        for (Error javaError : List.of(new NoClassDefFoundError("a/B"), new AssertionError("test"))) {
+            events.clear();
+            compiler.compilation = (source, output) -> {
+                throw javaError;
+            };
+
+            assertFalse(compiler.compile(SOURCE, OUTPUT));
+
+            assertEquals("finish false", events.get(events.size() - 1));
+        }
+    }
+
+    @Test
+    public void testAnnotationWithoutKindOrTextIsErrorOfTheCompilation() {
+        compiler.compilation = (source, output) -> compiler.annotate(0, 1, null, "text", POSITION);
+        assertFalse(compiler.compile(SOURCE, OUTPUT));
+
+        compiler.compilation = (source, output) -> compiler.annotate(0, 1, Annotations.Kind.LABEL, null, POSITION);
+        assertFalse(compiler.compile(SOURCE, OUTPUT));
+    }
+
+    @Test
+    public void testUnknownOutputFileType() {
+        compiler.compilation = (source, output) -> events.add("compiled");
+
+        assertFalse(compiler.compile(SOURCE, Path.of("program.asm")));
+
+        assertEquals(List.of("start", "INFO Test compiler, version 1.0.0",
+                "ERROR Unknown type of the output file: program.asm", "finish false"), events);
+    }
+
+    @Test
+    public void testUndeclaredExceptionsAreErrors() {
+        compiler.compilation = (source, output) -> Unchecked.sneakyThrow(new InterruptedException("test"));
+
+        assertFalse(compiler.compile(SOURCE, OUTPUT));
+
+        assertTrue("The thread stays interrupted", Thread.interrupted());
+        assertEquals("finish false", events.get(events.size() - 1));
+        assertTrue(events.get(events.size() - 2).startsWith("ERROR "));
+    }
+
+    @Test
+    public void testFailingListenerDoesNotStopTheCompilation() {
+        for (Throwable failure : List.of(new IllegalStateException("test"), new AssertionError("test"),
+                new IOException("test"))) {
+            compiler.compilation = this::compileSuccessfully;
+            CompilerListener failing = new CompilerListener() {
+                @Override
+                public void onStart() {
+                    Unchecked.sneakyThrow(failure);
+                }
+
+                @Override
+                public void onMessage(CompilerMessage message) {
+                    Unchecked.sneakyThrow(failure);
+                }
+
+                @Override
+                public void onFinish(boolean successful) {
+                    Unchecked.sneakyThrow(failure);
+                }
+            };
+            CompilerListener last = new RecordingListener();
+            events.clear();
+            compiler.addCompilerListener(failing);
+            compiler.addCompilerListener(last);
+
+            assertTrue(compiler.compile(SOURCE, OUTPUT));
+
+            assertEquals(List.of("start", "start"), events.subList(0, 2));
+            assertEquals(List.of("finish true", "finish true"), events.subList(events.size() - 2, events.size()));
+            compiler.removeCompilerListener(failing);
+            compiler.removeCompilerListener(last);
+        }
+    }
+
+    @Test
+    public void testRemovedListenerIsNotCalled() {
+        CompilerListener listener = new RecordingListener();
+        compiler.addCompilerListener(listener);
+        compiler.removeCompilerListener(listener);
+        compiler.compilation = this::compileSuccessfully;
+
+        compiler.compile(SOURCE, OUTPUT);
+
+        assertEquals(1, events.stream().filter("start"::equals).count());
+    }
+
+    @Test
+    public void testListenerCannotCompileDuringCompilationButCanAfterIt() {
+        List<Object> results = new ArrayList<>();
+        compiler.compilation = this::compileSuccessfully;
+        compiler.addCompilerListener(new RecordingListener() {
+            @Override
+            public void onStart() {
+                results.add(assertThrows(IllegalStateException.class, () -> compiler.compile(SOURCE, OUTPUT)));
+            }
+
+            @Override
+            public void onFinish(boolean successful) {
+                compiler.removeCompilerListener(this);
+                results.add(compiler.compile(SOURCE, OUTPUT));
+            }
+        });
+
+        assertTrue(compiler.compile(SOURCE, OUTPUT));
+
+        assertEquals(2, results.size());
+        assertEquals(true, results.get(1));
+    }
+
+    @Test
+    public void testMethodsForCompilationCannotBeCalledOutOfIt() {
+        assertThrows(IllegalStateException.class, () -> compiler.hasErrors());
+        assertThrows(IllegalStateException.class, () -> compiler.publish(context, program("a", OUTPUT)));
+        assertThrows(IllegalStateException.class,
+                () -> compiler.annotate(0, 1, Annotations.Kind.LABEL, "a", POSITION));
+    }
+
+    @Test
+    public void testInvalidAnnotationRange() {
+        compiler.compilation = (source, output) -> {
+            assertThrows(IllegalArgumentException.class,
+                    () -> compiler.annotate(1, 1, Annotations.Kind.LABEL, "a", POSITION));
+            assertThrows(IllegalArgumentException.class,
+                    () -> compiler.annotate(-1, 1, Annotations.Kind.LABEL, "a", POSITION));
+        };
+
+        assertTrue(compiler.compile(SOURCE, OUTPUT));
+    }
+
+    private void compileSuccessfully(Path source, Path output) {
+        compiler.annotate(0, 1, Annotations.Kind.LABEL, "first", POSITION);
+        compiler.publish(context, program("first", output));
+    }
+
+    private void assertFails(Exception exception, String message) {
+        events.clear();
+        compiler.compilation = (source, output) -> {
+            if (exception instanceof IOException) {
+                throw (IOException) exception;
+            }
+            throw (RuntimeException) exception;
+        };
+
+        assertFalse(compiler.compile(SOURCE, OUTPUT));
+        assertEquals(List.of("start", "INFO Test compiler, version 1.0.0", message, "finish false"), events);
+    }
+
+    private List<String> annotationTexts() {
+        return annotations.getAll().stream().map(Annotation::getText).collect(Collectors.toList());
+    }
+
+    private static CompiledProgram<String> program(String code, Path output) {
+        return new CompiledProgram<>(code, output, OptionalInt.of(1));
+    }
+
+    private class RecordingListener implements CompilerListener {
+        @Override
+        public void onStart() {
+            events.add("start");
         }
 
         @Override
-        protected void compile(Path input, Path output) throws Exception {
-            selectedOutput = output;
-            warning("warn");
-            if (reportsFailure) {
-                error("bad source");
-                return;
-            }
-            if (publication != null) {
-                byteCode[0] = (byte) readSource(input).charAt(0);
-                publishProgram(publication, new CompiledProgram<>(new ByteCode(4, byteCode), OptionalInt.of(4), List.of(),
-                        sourceTexts(),
-                        List.of(new Artifact(output, getOutputFileTypes().get(0)))));
-            }
-            if (toThrow != null) throw toThrow;
+        public void onMessage(CompilerMessage message) {
+            events.add(message.getType() + " " + message);
         }
 
         @Override
-        public LexicalAnalyzer createLexer() {
-            return null;
+        public void onFinish(boolean successful) {
+            events.add("finish " + successful);
+        }
+    }
+
+    private interface Compilation {
+        void compile(Path source, Path output) throws IOException;
+    }
+
+    private static class TestCompiler extends AbstractCompiler {
+        private static final PluginDescriptor DESCRIPTOR = PluginDescriptor.parse(
+                "type: compiler\npluginClass: a.Compiler\ntitle: Test compiler\nversion: 1.0.0\n", "test");
+
+        private Compilation compilation;
+
+        TestCompiler(ApplicationApi applicationApi) {
+            super(1, applicationApi, new InMemoryPluginSettings(DESCRIPTOR));
+        }
+
+        @Override
+        protected void compileInternal(Path source, Path output) throws IOException {
+            compilation.compile(source, output);
+        }
+
+        @Override
+        public PluginDescriptor getDescriptor() {
+            return DESCRIPTOR;
         }
 
         @Override
         public List<FileType> getSourceFileTypes() {
-            return List.of(new FileType("Assembler", "asm"));
+            return List.of(new FileType("Assembler source", "asm"));
         }
 
         @Override
         public List<FileType> getOutputFileTypes() {
-            return List.of(new FileType("Intel HEX", "hex", "ihex"));
-        }
-
-    }
-
-    @Rule public TemporaryFolder temp = new TemporaryFolder();
-
-    private final TestCompiler compiler = new TestCompiler(0, ApplicationApi.UNAVAILABLE, PluginSettings.UNAVAILABLE);
-    private final AbstractCompilerContext<ByteCode> context = new AbstractCompilerContext<>() {
-        @Override
-        public Class<ByteCode> getPayloadClass() {
-            return ByteCode.class;
+            return List.of(new FileType("Intel HEX", "hex"));
         }
 
         @Override
-        public String getName() {
-            return "Test compiler output";
+        public LexicalAnalyzer createLexer() {
+            throw new UnsupportedOperationException();
         }
-    };
-    private final List<String> events = new ArrayList<>();
 
-    @Before
-    public void setUp() {
-        compiler.addCompilerListener(new CompilerListener() {
-            @Override
-            public void onStart() {
-                events.add("start");
-            }
+        @Override
+        public boolean isAutomationSupported() {
+            return true;
+        }
 
-            @Override
-            public void onMessage(CompilerMessage message) {
-                events.add(message.getType() + ":" + message.getFormattedMessage());
-            }
+        @Override
+        public void initialize() {
+        }
 
-            @Override
-            public void onFinish() {
-                events.add("finish");
-            }
-        });
+        @Override
+        public void reset() {
+        }
+
+        @Override
+        public void destroy() {
+        }
     }
-
-    @Test
-    public void compilerWithoutPublicationUsesItsDefaultOutputPath() {
-        Path input = Path.of("dir/program.asm");
-
-        compiler.compile(input, Optional.empty());
-
-        assertEquals(Path.of("dir/program.hex"), compiler.selectedOutput);
-        assertTrue(context.getCompiledProgram().isEmpty());
-        assertEquals(List.of("start", "INFO:title, version 1.0", "WARNING:warn", "finish"), events);
-    }
-
-    @Test
-    public void compilerUsesAnExplicitOutputPath() {
-        Path output = Path.of("out.bin");
-
-        compiler.compile(Path.of("program.asm"), Optional.of(output));
-
-        assertEquals(output, compiler.selectedOutput);
-    }
-
-    @Test
-    public void sourceErrorIsThrownAndReportedOnceWithItsPosition() {
-        SourceCodePosition position = SourceCodePosition.of(1, 2, "f.asm");
-        CompileException sourceError = new CompileException(position, "bad");
-        compiler.toThrow = sourceError;
-
-        CompileException thrown = assertThrows(CompileException.class,
-                () -> compiler.compile(Path.of("program.asm"), Optional.empty()));
-
-        assertSame(sourceError, thrown);
-        assertEquals(List.of("start", "INFO:title, version 1.0", "WARNING:warn", "ERROR:" + position + " bad", "finish"),
-                events);
-    }
-
-    @Test
-    public void otherExceptionsBecomePositionlessCompileErrors() {
-        IOException cause = new IOException("io");
-        compiler.toThrow = cause;
-
-        CompileException thrown = assertThrows(CompileException.class,
-                () -> compiler.compile(Path.of("program.asm"), Optional.empty()));
-
-        assertSame(cause, thrown.getCause());
-        assertEquals(List.of("start", "INFO:title, version 1.0", "WARNING:warn",
-                "ERROR:Compilation error: java.io.IOException: io", "finish"), events);
-    }
-
-    @Test
-    public void publicationStoresTheBuildWithoutConsultingNamedTargets() throws IOException {
-        compiler.publication = context;
-        Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
-        List<CompiledProgram<ByteCode>> checked = new ArrayList<>();
-        List<CompiledProgram<ByteCode>> loaded = new ArrayList<>();
-        var memory = loader(checked::add, loaded::add);
-        var disk = loader(checked::add, loaded::add);
-        context.addCompiledProgramListener("memory", memory);
-        context.addCompiledProgramListener("disk", disk);
-
-        compiler.compile(source, Optional.empty());
-
-        CompiledProgram<ByteCode> program = context.getCompiledProgram().orElseThrow();
-        assertArrayEquals(new byte[] {'A'}, program.getPayload().getBlocks().get(0).getData());
-        assertEquals("A", program.getSourceTexts().get(source));
-        assertEquals(List.of("memory", "disk"), new ArrayList<>(context.getCompiledProgramListeners().values()));
-        assertTrue(checked.isEmpty());
-        assertTrue(loaded.isEmpty());
-
-        context.removeCompiledProgramListener(memory);
-        assertEquals(Map.of(disk, "disk"), context.getCompiledProgramListeners());
-    }
-
-    @Test
-    public void failedBuildClearsPreviousProgram() throws IOException {
-        compiler.publication = context;
-        Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
-        compiler.compile(source, Optional.empty());
-        CompiledProgram<ByteCode> previous = context.getCompiledProgram().orElseThrow();
-        compiler.reportsFailure = true;
-
-        assertThrows(CompileException.class, () -> compiler.compile(source, Optional.empty()));
-
-        assertTrue(context.getCompiledProgram().isEmpty());
-        assertArrayEquals(new byte[] {'A'}, previous.getPayload().getBlocks().get(0).getData());
-    }
-
-    @Test
-    public void failureAfterPublishingClearsTheNewPublication() throws IOException {
-        compiler.publication = context;
-        compiler.toThrow = new IOException("Build could not finish");
-        Path source = Files.writeString(temp.newFile("program.asm").toPath(), "A");
-
-        assertThrows(CompileException.class, () -> compiler.compile(source, Optional.empty()));
-
-        assertTrue(context.getCompiledProgram().isEmpty());
-    }
-
-    private static CompilerContext.CompiledProgramListener<ByteCode> loader(
-            Predicate<CompiledProgram<ByteCode>> canLoad, Consumer<CompiledProgram<ByteCode>> onLoad) {
-        return new CompilerContext.CompiledProgramListener<>() {
-            @Override
-            public boolean canLoadProgram(CompiledProgram<ByteCode> program) {
-                return canLoad.test(program);
-            }
-
-            @Override
-            public void loadProgram(CompiledProgram<ByteCode> program) {
-                onLoad.accept(program);
-            }
-        };
-    }
-
-    @Test
-    public void testRemovedListenerIsNotNotified() {
-        TestCompiler other = new TestCompiler(0, ApplicationApi.UNAVAILABLE, PluginSettings.UNAVAILABLE);
-        CompilerListener listener = m -> events.add("message");
-        other.addCompilerListener(listener);
-        other.removeCompilerListener(listener);
-        other.compile(Path.of("program.asm"), Optional.empty());
-        assertEquals(List.of(), events);
-    }
-
 }

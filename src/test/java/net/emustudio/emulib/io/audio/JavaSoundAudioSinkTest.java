@@ -192,6 +192,7 @@ public class JavaSoundAudioSinkTest {
     public void rejectsInvalidFormatAndIncompleteFrames() throws Exception {
         assertThrows(IllegalArgumentException.class, () -> AudioSink.open(0, 2));
         assertThrows(IllegalArgumentException.class, () -> AudioSink.open(48000, 0));
+        assertThrows(LineUnavailableException.class, () -> AudioSink.open(48000, 30000)); // also without any device
         SourceDataLine line = line((bytes, offset, length) -> length, () -> { });
         try (AudioSink sink = new JavaSoundAudioSink(line, FORMAT)) {
             assertThrows(IllegalArgumentException.class, () -> sink.accept(new byte[4], 3));

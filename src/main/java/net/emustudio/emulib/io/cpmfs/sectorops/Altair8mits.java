@@ -4,7 +4,7 @@ package net.emustudio.emulib.io.cpmfs.sectorops;
 
 import net.emustudio.emulib.io.cpmfs.Position;
 
-import javax.annotation.concurrent.NotThreadSafe;
+import net.jcip.annotations.NotThreadSafe;
 import java.nio.ByteBuffer;
 
 import static net.emustudio.emulib.io.cpmfs.CpmFormat.RECORD_SIZE;
@@ -56,6 +56,11 @@ public class Altair8mits implements SectorOps {
      * Shared instance.
      */
     public static final SectorOps INSTANCE = new Altair8mits();
+
+    @Override
+    public int minimumSectorSize() {
+        return SECTOR_SIZE;
+    }
 
     @Override
     public ByteBuffer toSector(ByteBuffer record, Position position) {

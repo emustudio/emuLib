@@ -4,46 +4,41 @@ package net.emustudio.emulib.plugin.cpu;
 
 import net.emustudio.emulib.plugin.Plugin;
 
-import net.emustudio.emulib.application.ui.debugger.DebuggerColumn;
-
-import javax.swing.JPanel;
-import java.util.List;
-
 /**
- * CPU plugin root interface.
+ * Main interface of a CPU plugin. Only emuStudio calls it; other plugins use {@link CPUContext}, and
+ * {@link net.emustudio.emulib.application.MachineControl} to start and stop the CPU.
  * <p>
- * Should be implemented by a plugin. There should exist just one implementation.
- * <p>
- * CPU can define one or more "CPU contexts" (usually just one), which can extend the runtime functionality accessible
- * to plugins.
+ * {@link AbstractCPU} implements most of it.
  *
- * @see CPUContext
+ * <h2>Threads</h2>
+ * emuStudio owns the emulation thread. It calls {@link #run()} and {@link #step()} there, and never at the same time.
+ * {@link #pause()}, {@link #stop()}, {@link #setTargetFrequencyKHz(double)} and {@link #setStepObserver(StepObserver)} can be
+ * called from any thread.
  */
-@SuppressWarnings("unused")
 public interface CPU extends Plugin {
+
     /**
-     * The run state of the CPU.
+     * State of a CPU.
      */
     enum RunState {
         /**
-         * CPU is stopped (naturally or by user) and should not be run until it is reset.
+         * The CPU was stopped by the program or by the user. It must be reset before it can run again.
          */
         STATE_STOPPED_NORMAL("stopped"),
         /**
-         * CPU is in breakpoint state (paused).
+         * The CPU is paused. It can go on.
          */
         STATE_STOPPED_BREAK("breakpoint"),
         /**
-         * CPU is stopped because of address fallout error. It should not be run until it is reset.
+         * The CPU used an address which does not exist. It must be reset before it can run again.
          */
         STATE_STOPPED_ADDR_FALLOUT("stopped (address fallout)"),
         /**
-         * CPU is stopped because of instruction fallout (unknown instruction) error. It should not be run until it
-         * is reset.
+         * The CPU could not execute an instruction. It must be reset before it can run again.
          */
         STATE_STOPPED_BAD_INSTR("stopped (instruction fallout)"),
         /**
-         * CPU is running.
+         * The CPU executes instructions.
          */
         STATE_RUNNING("running");
 
@@ -53,86 +48,97 @@ public interface CPU extends Plugin {
             this.name = name;
         }
 
+        /**
+         * Returns the name of the state for users.
+         *
+         * @return name
+         */
         @Override
         public String toString() {
-            return this.name;
+            return name;
         }
-
     }
 
-    /** Executes one instruction synchronously on the host's CPU worker and returns its result. */
-    RunState step() throws Exception;
-
     /**
-     * Runs the instruction loop synchronously until natural completion or cooperative interruption.
-     * The host supplies the worker thread, serializes CPU mutations, and publishes lifecycle events.
-     * Return STATE_RUNNING when interrupted without another terminal reason; the host applies the requested
-     * pause/stop state. Natural halt, breakpoint, and failures must retain their actual result.
-     */
-    RunState execute() throws Exception;
-
-    /**
-     * Get CPU status panel.
+     * Executes instructions in the calling thread until the CPU stops or is paused, or until the next instruction has a
+     * breakpoint. The first instruction is executed even if it has a breakpoint, so a paused program can go on. If the CPU is
+     * paused or stopped before the first instruction, for example by a listener, nothing is executed.
      * <p>
-     * Each CPU plugin must have a status panel that shows some important CPU status (e.g. registers, flags,
-     * run state, etc.) and allows to manage some settings (e.g. a runtime frequency, etc.).
-     * <p>
-     * This panel is located on the right side in the "emulation" panel of the main module.
-     * <p>
-     * CPU itself should take care about updating the panel when it is appropriate.
+     * Nothing happens if the CPU is not in the state {@link RunState#STATE_STOPPED_BREAK}.
      *
-     * @return CPU status panel
+     * @return state after the run, never {@link RunState#STATE_RUNNING}
      */
-    @SuppressWarnings("unused")
-    JPanel getStatusPanel();
+    RunState run();
 
     /**
-     * Resets the CPU synchronously after the host has acknowledged actual execution exit.
-     *
-     * @param location Program location in memory
-     */
-    void reset(int location);
-
-    /**
-     * Set memory location of an instruction which will be emulated as next.
+     * Executes one instruction in the calling thread.
      * <p>
-     * Instruction position is more "abstract" name for "program counter", which is mostly used in 8-bit architectures.
-     * <p>
-     * This method is called by emuStudio application when a user perform "jump to address" operation.
+     * Nothing happens if the CPU is not in the state {@link RunState#STATE_STOPPED_BREAK}.
      *
-     * @param location new address of actual instruction
-     * @return true if operation was successful, false otherwise
+     * @return state after the instruction, never {@link RunState#STATE_RUNNING}
      */
-    boolean setInstructionLocation(int location);
+    RunState step();
 
     /**
-     * Get the number of addressable instruction locations exposed by this CPU.
+     * Asks a running CPU to pause after the current instruction. It returns at once. Nothing happens if the CPU is not
+     * running.
+     */
+    void pause();
+
+    /**
+     * Asks a running CPU to stop after the current instruction. It returns at once. A paused CPU stops immediately.
+     */
+    void stop();
+
+    /**
+     * Resets the CPU. The next state is {@link RunState#STATE_STOPPED_BREAK}.
      *
-     * @return positive address-space size; the highest valid location is one less than this value
+     * @param address address of the first instruction
+     * @throws IllegalStateException if the CPU is running
+     */
+    void reset(int address);
+
+    /**
+     * Sets the address of the next instruction. Nothing else changes.
+     *
+     * @param address address from 0 to {@link #getAddressSpaceSize()} - 1
+     * @throws IllegalArgumentException if the address is out of range
+     * @throws IllegalStateException    if the CPU is running
+     */
+    void setInstructionLocation(int address);
+
+    /**
+     * Returns the number of addresses the CPU can use. The memory can be smaller.
+     *
+     * @return size of the address space
      */
     int getAddressSpaceSize();
 
     /**
-     * Get the instruction decoder.
-     * <p>
-     * EmuStudio shares captured instruction facts across listing and flow analysis.
+     * Tells whether the CPU stops at annotations of the kind
+     * {@link net.emustudio.emulib.application.annotations.Annotations.Kind#BREAKPOINT}.
      *
-     * @return decoder of CPU instructions
+     * @return true if breakpoints are supported
      */
-    Decoder getDecoder();
+    boolean isBreakpointSupported();
 
     /**
-     * Get custom columns of the debugger table.
+     * Changes the speed of the CPU. It takes effect at once, even if the CPU is running, and the CPU remembers it.
      *
-     * @param instructions host-owned lookup of captured instruction rows; use this for instruction columns
-     * @return debugger columns; empty list means default columns (address, mnemo, opcode)
+     * @param kHz frequency in kHz; {@link Double#POSITIVE_INFINITY} means unlimited
+     * @throws IllegalArgumentException      if the frequency is not positive, or the CPU does not allow it
+     * @throws UnsupportedOperationException if the CPU does not support it, see
+     *                                       {@link CPUContext#getTargetFrequencyKHz()}
      */
-    default List<DebuggerColumn<?>> getDebuggerColumns(Decoder instructions) {
-        return List.of();
-    }
+    void setTargetFrequencyKHz(double kHz);
 
-    @Override
-    default boolean isAutomationSupported() {
-        return true;
-    }
+    /**
+     * Sets the observer of executed instructions, or removes it. It takes effect between two instructions, even if the CPU is
+     * running. There is only one observer. Any thread can call it.
+     * <p>
+     * An observed CPU is slower.
+     *
+     * @param observer observer, or null for none
+     */
+    void setStepObserver(StepObserver observer);
 }

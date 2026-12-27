@@ -2,29 +2,17 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin;
 
-import javax.annotation.concurrent.ThreadSafe;
-
 /**
- * A plugin context is a runtime structure implemented and used by plugins in order to communicate between each other.
+ * Marker of a plugin context. Contexts are the only way plugins communicate with each other.
  * <p>
- * At first, plugins should register their contexts in the plugin root class constructor. Then, within plugin
- * initialization, it can request contexts of other plugins.
+ * A plugin registers its contexts in the {@link net.emustudio.emulib.application.plugins.ContextPool context pool} in its
+ * constructor, and gets contexts of other plugins in {@link Plugin#initialize()}. It can get only contexts of plugins to
+ * which it is connected in the computer schema.
  * <p>
- * Whether they get the requested context is given by several factors, like the plugins must be interconnected in
- * the abstract schema, and the contexts must be compatible.
+ * A context should allow what the real device allowed on its wires, not access to everything in the plugin. A plugin can
+ * use the contexts of emuLib, or define its own interface which extends this one or any other context.
  * <p>
- * Each plugin can implement none, one or more contexts. Implementing the same interface multiple times is allowed.
- * A plugin can also extend this context interface (directly or indirectly).
- * <p>
- * Contexts should be thread-safe, since there's no guarantee in which threads plugins communicate.
+ * Any thread can call a context, so implementations must be thread-safe.
  */
-@ThreadSafe
 public interface Context {
-    /**
-     * Returns a non-blank, human-readable name for this context. The name is stable for the lifetime
-     * of the context and may be shared by other instances. Safe to call from any thread.
-     *
-     * @return the name used in diagnostics
-     */
-    String getName();
 }

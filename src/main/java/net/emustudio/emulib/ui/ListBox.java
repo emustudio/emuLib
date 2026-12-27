@@ -1,0 +1,64 @@
+/* SPDX-FileCopyrightText: 2006-2026 Peter Jakubčo
+   SPDX-License-Identifier: GPL-3.0-or-later */
+package net.emustudio.emulib.ui;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+/**
+ * A list of items, which scrolls. One item can be selected.
+ *
+ * @param <T> type of items
+ */
+public interface ListBox<T> extends Widget<ListBox<T>> {
+
+    /**
+     * Replaces the items. The selection stays if the selected item is among the new ones.
+     *
+     * @param items new items; can be empty
+     * @return this
+     */
+    ListBox<T> items(List<T> items);
+
+    /**
+     * Sets how items are shown. {@link Object#toString()} is used at first.
+     *
+     * @param format returns the text of an item
+     * @return this
+     */
+    ListBox<T> format(Function<? super T, String> format);
+
+    /**
+     * Selects an item and scrolls to it.
+     *
+     * @param item one of the items
+     * @return this
+     * @throws IllegalArgumentException if it is not among the items
+     */
+    ListBox<T> select(T item);
+
+    /**
+     * Returns the selected item.
+     *
+     * @return selected item; empty if nothing is selected
+     */
+    Optional<T> getSelected();
+
+    /**
+     * Sets a callback for a selection made by the user.
+     *
+     * @param action called with the selected item
+     * @return this
+     */
+    ListBox<T> onSelect(Consumer<? super T> action);
+
+    /**
+     * Sets a callback for a double click or Enter on an item.
+     *
+     * @param action called with the item
+     * @return this
+     */
+    ListBox<T> onOpen(Consumer<? super T> action);
+}

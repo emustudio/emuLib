@@ -3,33 +3,50 @@
 package net.emustudio.emulib.plugin;
 
 import net.emustudio.emulib.application.ApplicationApi;
-import net.emustudio.emulib.application.settings.PluginSettings;
+import net.emustudio.emulib.application.PluginSettings;
 
 import java.util.Objects;
 
 /**
- * Base class of every plugin root class. Holds the three constructor arguments every plugin receives.
+ * Base class of the main class of a plugin. It keeps the arguments of the constructor and reads the descriptor.
  */
 public abstract class AbstractPlugin implements Plugin {
-    protected final long pluginID;
+    /**
+     * ID which emuStudio assigned to this plugin.
+     */
+    protected final long pluginId;
+
+    /**
+     * Services of emuStudio.
+     */
     protected final ApplicationApi applicationApi;
+
+    /**
+     * Settings of this plugin.
+     */
     protected final PluginSettings settings;
 
     /**
-     * Creates new plugin instance.
+     * Creates the plugin.
      *
-     * @param pluginID       plugin ID
-     * @param applicationApi emuStudio API
-     * @param settings       plugin custom settings
+     * @param pluginId       ID of the plugin
+     * @param applicationApi services of emuStudio
+     * @param settings       settings of the plugin
      */
-    public AbstractPlugin(long pluginID, ApplicationApi applicationApi, PluginSettings settings) {
-        this.pluginID = pluginID;
+    protected AbstractPlugin(long pluginId, ApplicationApi applicationApi, PluginSettings settings) {
+        this.pluginId = pluginId;
         this.applicationApi = Objects.requireNonNull(applicationApi);
         this.settings = Objects.requireNonNull(settings);
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * @throws IllegalArgumentException if the descriptor is missing or invalid
+     * @see PluginDescriptor#forClass(Class)
+     */
     @Override
-    public final PluginDescriptor getPluginDescriptor() {
-        return Plugin.super.getPluginDescriptor();
+    public PluginDescriptor getDescriptor() {
+        return PluginDescriptor.forClass(getClass());
     }
 }

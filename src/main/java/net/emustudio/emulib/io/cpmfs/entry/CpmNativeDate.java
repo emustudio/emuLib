@@ -4,7 +4,7 @@ package net.emustudio.emulib.io.cpmfs.entry;
 
 import net.emustudio.emulib.io.cpmfs.DateFormat;
 
-import javax.annotation.concurrent.Immutable;
+import net.jcip.annotations.Immutable;
 import java.nio.ByteBuffer;
 import java.util.Objects;
 

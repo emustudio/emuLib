@@ -4,146 +4,100 @@ package net.emustudio.emulib.application;
 
 import net.emustudio.emulib.plugin.cpu.CPU;
 
-import javax.annotation.concurrent.ThreadSafe;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Controls CPU execution and schedules device operations on a virtual computer.
+ * Controls the virtual computer. It is available to any plugin; for example, a front panel can start and stop the CPU.
  *
- * <p>Plugins access these controls through their {@link ApplicationApi#getMachineControl()}. Commands are accepted
- * after the virtual computer finishes initialization and until shutdown begins.
+ * <h2>Order</h2>
+ * All commands, from all plugins and from the user, go to a single queue and are executed one by one, in the order in which
+ * they were called. {@link #start()} is finished when the CPU begins to run, so the following {@link #pause()} does not
+ * wait for the end of the program.
  *
- * <p>Commands run asynchronously. A command's future completes exceptionally if the host rejects
- * the command or the operation fails. While control is unavailable, commands fail with
- * {@link IllegalStateException}. Cancelling a future may leave its command scheduled or running.
- * Use the appropriate executor for continuations that update the user interface.
+ * <h2>Threads</h2>
+ * Any thread can call the commands, and they return at once. emuStudio owns the emulation thread, which executes
+ * instructions. The returned future completes when the command is finished, or it fails:
+ * <ul>
+ *     <li>with {@link IllegalStateException} if the command is not possible in the current state, or if the computer is not
+ *     initialized yet or is being closed,</li>
+ *     <li>with the exception which a plugin has thrown.</li>
+ * </ul>
+ * Cancelling the future does not cancel the command. The emulation thread, which also calls contexts of devices and
+ * memories, must not wait for the future, because it would wait for itself.
  */
-@ThreadSafe
 public interface MachineControl {
 
-    /** Control for an unavailable virtual computer. */
-    MachineControl UNAVAILABLE = new MachineControl() {
-        @Override
-        public CPU.RunState getRunState() {
-            return null;
-        }
-
-        @Override
-        public boolean isBusy() {
-            return false;
-        }
-
-        @Override
-        public boolean isTimedRunning() {
-            return false;
-        }
-
-        @Override
-        public CompletableFuture<CPU.RunState> start() {
-            return unavailableCommand();
-        }
-
-        @Override
-        public CompletableFuture<CPU.RunState> pause() {
-            return unavailableCommand();
-        }
-
-        @Override
-        public CompletableFuture<CPU.RunState> step() {
-            return unavailableCommand();
-        }
-
-        @Override
-        public CompletableFuture<CPU.RunState> resetCpu(int location) {
-            return unavailableCommand();
-        }
-
-        @Override
-        public CompletableFuture<Void> resetDevices() {
-            return unavailableCommand();
-        }
-
-        @Override
-        public CompletableFuture<Void> runWhilePaused(Runnable operation) {
-            return unavailableCommand();
-        }
-
-        private <T> CompletableFuture<T> unavailableCommand() {
-            return CompletableFuture.failedFuture(new IllegalStateException("Machine control is unavailable"));
-        }
-    };
-
     /**
-     * Reports the CPU execution state published by the host.
+     * Returns the state of the computer.
+     * <p>
+     * It can differ from {@link net.emustudio.emulib.plugin.cpu.CPUContext#getRunState()}: if emuStudio executes one
+     * instruction after another with a delay, the computer is running all the time.
      *
-     * @return the current execution state, or {@code null} when control is unavailable
+     * @return current state
      */
     CPU.RunState getRunState();
 
     /**
-     * Reports whether a step, edit, or lifecycle operation is occupying the virtual computer.
-     * Use {@link #getRunState()} to check for continuous execution.
+     * Adds a listener of the state of the computer.
      *
-     * @return {@code true} while a step or edit is in progress or a lifecycle operation is pending,
-     *         or {@code false} otherwise, including when control is unavailable
+     * @param listener listener
      */
-    boolean isBusy();
+    void addRunStateListener(RunStateListener listener);
 
     /**
-     * Reports whether the host is running the CPU by timed single steps.
+     * Removes a listener of the state of the computer.
      *
-     * @return {@code true} during timed stepping, including the delay between instructions,
-     *         or {@code false} otherwise, including when control is unavailable
+     * @param listener listener; nothing happens if it is not registered
      */
-    boolean isTimedRunning();
+    void removeRunStateListener(RunStateListener listener);
 
     /**
-     * Starts continuous execution. The virtual computer must have an idle CPU in
-     * {@link CPU.RunState#STATE_STOPPED_BREAK}.
+     * Starts the emulation. The computer must be paused, which means {@link CPU.RunState#STATE_STOPPED_BREAK}.
      *
-     * @return a future that completes with {@link CPU.RunState#STATE_RUNNING} when the host schedules the run
+     * @return future which completes when the CPU begins to run
      */
-    CompletableFuture<CPU.RunState> start();
+    CompletableFuture<Void> start();
 
     /**
-     * Requests a pause and cancels timed stepping. If the CPU has already stopped, the existing
-     * stop reason is preserved.
+     * Pauses the emulation. If the computer is not running, nothing happens.
      *
-     * @return a future that completes with the resulting execution state once execution has stopped
+     * @return future which completes when the CPU has finished the current instruction
      */
-    CompletableFuture<CPU.RunState> pause();
+    CompletableFuture<Void> pause();
 
     /**
-     * Executes one instruction. The virtual computer must have an idle CPU in
-     * {@link CPU.RunState#STATE_STOPPED_BREAK}.
+     * Executes one instruction. The computer must be paused.
      *
-     * @return a future that completes with the resulting execution state after the step
+     * @return future which completes after the instruction
      */
-    CompletableFuture<CPU.RunState> step();
+    CompletableFuture<Void> step();
 
     /**
-     * Stops execution, cancels timed stepping, and resets only the CPU to the given instruction location.
+     * Stops the emulation. It cannot go on without a reset. If the computer is already stopped, nothing happens.
      *
-     * @param location the instruction address to use after reset
-     * @return a future that completes with {@link CPU.RunState#STATE_STOPPED_BREAK} after the reset
+     * @return future which completes when the CPU has finished the current instruction
      */
-    CompletableFuture<CPU.RunState> resetCpu(int location);
+    CompletableFuture<Void> stop();
 
     /**
-     * Resets all configured devices. The virtual computer must be idle with CPU execution paused.
+     * Resets the CPU, the memory and all devices. A running CPU is stopped first. The computer is then paused.
      *
-     * @return a future that completes when the device resets finish
+     * @return future which completes after the reset
+     */
+    CompletableFuture<Void> reset();
+
+    /**
+     * Resets only the CPU. A running CPU is stopped first. The computer is then paused.
+     *
+     * @param address address of the first instruction
+     * @return future which completes after the reset
+     */
+    CompletableFuture<Void> resetCpu(int address);
+
+    /**
+     * Resets all devices, but not the CPU and memory. The computer must not be running.
+     *
+     * @return future which completes after the reset
      */
     CompletableFuture<Void> resetDevices();
-
-    /**
-     * Runs an operation on the virtual computer's execution worker while the CPU is paused.
-     * If the virtual computer is busy or the CPU is running, the future fails with
-     * {@link IllegalStateException}. Submit any follow-up commands after the future completes.
-     *
-     * @param operation the non-null operation to run
-     * @return a future that completes after the operation returns
-     * @throws NullPointerException if the operation is {@code null} and control is available
-     */
-    CompletableFuture<Void> runWhilePaused(Runnable operation);
 }

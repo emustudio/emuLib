@@ -2,63 +2,39 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.compiler;
 
-import javax.annotation.concurrent.NotThreadSafe;
-
-import java.util.ArrayList;
-import java.util.List;
+import net.jcip.annotations.NotThreadSafe;
 
 /**
- * Lexical analyzer.
- * <p>
- * It is not meant to be thread-safe.
- * Before using, make sure the lexer is reset.
+ * Splits source code into tokens. The editor uses it for highlighting. It calls it often, usually for one line at a time, so
+ * the analyzer must be fast and must not fail on source code with errors.
+ *
+ * @see net.emustudio.emulib.plugin.compiler.antlr.AntlrLexer
  */
-@SuppressWarnings("unused")
 @NotThreadSafe
 public interface LexicalAnalyzer {
 
     /**
-     * Parse next token.
+     * Starts the analysis of another text.
      *
-     * @return next token, or Token.EOF if no token is available on the input
+     * @param text   array with the text. The caller does not change it before the analysis ends.
+     * @param offset index of the first {@code char}. Offsets of tokens are relative to it.
+     * @param length number of {@code char}s
+     */
+    void reset(char[] text, int offset, int length);
+
+    /**
+     * Starts the analysis of another text.
+     *
+     * @param text text
+     */
+    default void reset(String text) {
+        reset(text.toCharArray(), 0, text.length());
+    }
+
+    /**
+     * Returns the next token.
+     *
+     * @return next token. After the last one it is always a token of the type {@link TokenType#EOF}.
      */
     Token next();
-
-    /**
-     * Determines if a next token is available on the input at the current lexer position.
-     *
-     * @return true if the lexer has a next token to be parsed
-     */
-    boolean hasNext();
-
-    /**
-     * Reset this lexical analyzer with new input.
-     *
-     * @param array  new program source code
-     * @param offset the index of the first character to read
-     * @param length length of how much to read
-     */
-    void reset(char[] array, int offset, int length);
-
-    /**
-     * Line comment opening and optional closing text, or null if unsupported.
-     */
-    default String[] getLineCommentStartAndEnd() {
-        return null;
-    }
-
-    /**
-     * Analyze an entire source snapshot and return immutable tokens.
-     * Implementations may mark declarations and include paths for source navigation.
-     */
-    default List<Token> analyze(String source) {
-        char[] array = source.toCharArray();
-        reset(array, 0, array.length);
-        List<Token> result = new ArrayList<>();
-        while (hasNext()) {
-            result.add(next());
-        }
-        return List.copyOf(result);
-    }
-
 }

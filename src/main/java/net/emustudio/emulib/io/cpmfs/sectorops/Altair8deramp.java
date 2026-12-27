@@ -85,6 +85,11 @@ public class Altair8deramp implements SectorOps {
     }
 
     @Override
+    public int minimumSectorSize() {
+        return SECTOR_SIZE;
+    }
+
+    @Override
     public ByteBuffer toSector(ByteBuffer record, Position position) {
         return toSector(record, position, position.sector);
     }

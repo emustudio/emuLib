@@ -1,0 +1,36 @@
+/* SPDX-FileCopyrightText: 2006-2026 Peter Jakubčo
+   SPDX-License-Identifier: GPL-3.0-or-later */
+package net.emustudio.emulib.ui;
+
+import java.net.URL;
+
+/**
+ * A button. It always has a text, so that it works in a terminal and for screen readers too.
+ */
+public interface Button extends Widget<Button> {
+
+    /**
+     * Changes the text.
+     *
+     * @param text new text; must not be empty
+     * @return this
+     * @throws IllegalArgumentException if the text is empty
+     */
+    Button text(String text);
+
+    /**
+     * Sets an icon. It is ignored in a terminal.
+     *
+     * @param image PNG image, usually from {@link Class#getResource(String)}
+     * @return this
+     */
+    Button icon(URL image);
+
+    /**
+     * Sets a key which presses the button when the window is focused. The key is shown to the user.
+     *
+     * @param key key
+     * @return this
+     */
+    Button shortcut(Key key);
+}

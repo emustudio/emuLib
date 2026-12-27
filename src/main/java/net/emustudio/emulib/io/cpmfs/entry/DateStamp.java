@@ -7,8 +7,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 
-import static net.emustudio.emulib.Numbers.bcd2bin;
-import static net.emustudio.emulib.Numbers.bin2bcd;
+import static net.emustudio.emulib.number.Numbers.bcd2bin;
+import static net.emustudio.emulib.number.Numbers.bin2bcd;
 
 /**
  * A CP/M timestamp: a day number, an hour and a minute.

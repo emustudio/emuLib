@@ -2,7 +2,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.io.cpmfs.entry;
 
-import javax.annotation.concurrent.Immutable;
+import net.jcip.annotations.Immutable;
 import java.nio.ByteBuffer;
 import java.util.*;
 import java.util.regex.Pattern;
@@ -82,8 +82,8 @@ public class CpmFile implements CpmEntry {
     public final static int ENTRY_SIZE = 32;
     /** Number of Al bytes in an entry. */
     public final static int RAW_BLOCK_POINTERS_COUNT = 16;
-    // Characters that cpm(5) does not allow in the name or the extension
-    private final static Pattern INVALID_CHARS = Pattern.compile("[<>.,;:=?*\\[\\]]");
+    // Characters that cpm(5) does not allow in the name or the extension, and everything except printable ASCII
+    private final static Pattern INVALID_CHARS = Pattern.compile("[<>.,;:=?*\\[\\]]|[^ -~]");
 
     /**
      * Status byte: the user number, 0–15 (0–31 on some systems), or {@code E5h} for a deleted entry.
@@ -173,6 +173,7 @@ public class CpmFile implements CpmEntry {
      * would be cut or would run into the next field, so it is rejected rather than changed. The characters
      * {@code < > . , ; : = ? * [ ]} are rejected as well, because cpm(5) forbids them: the CP/M command processor
      * reads them as delimiters or wildcards and could not reach the file. The dot before the extension is allowed.
+     * Other characters must be printable ASCII, because an entry has only 7 bits per character.
      * <p>
      * The name must not be empty or start with a space. A blank first character in the name field marks a broken
      * entry for {@link net.emustudio.emulib.io.cpmfs.CpmFileSystem#validateDirectory()}, which accepts such names

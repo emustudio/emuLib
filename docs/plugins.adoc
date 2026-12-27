@@ -1,0 +1,775 @@
+// SPDX-FileCopyrightText: 2006-2026 Peter Jakubčo
+// SPDX-License-Identifier: GPL-3.0-or-later
+= How to write a plugin
+:toclevels: 2
+
+This guide has one small but complete plugin of each type: a compiler, a CPU, a memory and a device. They work together
+in one computer. All classes are in the package `example`. The rules behind them are in
+link:architecture.adoc[Architecture], and all details are in the Javadoc.
+
+A plugin is a JAR with:
+
+* a main class, which implements `Compiler`, `CPU`, `Memory` or `Device`,
+* a descriptor `META-INF/emustudio/plugin.yaml` (in Gradle, `src/main/resources/META-INF/emustudio/plugin.yaml`).
+
+emuLib, slf4j and the ANTLR runtime are provided by emuStudio. Other libraries must be packed in the JAR of the plugin.
+
+== The descriptor
+
+The descriptor says what the plugin is, which contexts it provides and requires, and which settings it has. emuStudio reads
+it without loading the plugin. All keys are described in the Javadoc of `PluginDescriptor`. The most important rules:
+
+* `type`, `pluginClass`, `title` and `version` are required. A device also needs a `category`: `bus`, `cpu`, `storage`,
+  `communication`, `display`, `sound`, `input` or `other`.
+* `provides` must name every context which the plugin registers.
+* `requires` is what the schema editor checks. Add `optional: true` if the plugin can work without the context.
+* Unknown keys are errors.
+* A version which looks like a number must be in quotes: `"2.0"`.
+
+emuStudio makes the Settings dialog from `settings`. A plugin has no settings dialog of its own.
+
+[cols="1,2,2",options="header"]
+|===
+| `type` | Value in YAML | Method of `PluginSettings`
+
+| `string` | text | `getString`
+| `integer` | signed 64-bit integer | `getLong`, `getInt`
+| `float` | number | `getDouble`
+| `boolean` | `true`, `false` | `getBoolean`
+| `file`, `directory` | path; `extensions` filters files | `getPath`
+| `local_date` | `1975-01-31` | `getLocalDate`
+| `local_time` | `23:59:59` | `getLocalTime`
+| `local_date_time` | `1975-01-31T23:59:59` | `getLocalDateTime`
+| `offset_date_time` | `1975-01-31T23:59:59+01:00` | `getOffsetDateTime`
+| `list` | list; `itemType` is any type above | `getList`
+|===
+
+Any setting can have a `default` and `choices`.
+
+== Memory
+
+[source,yaml]
+.memory/plugin.yaml
+----
+type: memory
+pluginClass: example.ExampleMemory
+title: Example memory
+version: 1.0.0
+description: 64 kB of RAM
+documentationUrl: https://www.emustudio.net/documentation
+copyright: (c) Copyright 2006-2026, Peter Jakubčo
+
+provides:
+  - context: net.emustudio.emulib.plugin.memory.MemoryContext
+    cellType: java.lang.Byte
+requires:
+  - context: net.emustudio.emulib.plugin.compiler.CompilerContext
+    optional: true
+
+settings:
+  - name: image
+    label: Load at start
+    type: file
+    extensions: [bin]
+----
+
+The context does the work. It calls `notifyMemoryChanged` after every write. `peek` must not have side effects, because the
+debugger uses it.
+
+[source,java]
+.example/MemoryCells.java
+----
+package example;
+
+import net.emustudio.emulib.number.Numbers;
+import net.emustudio.emulib.plugin.memory.AbstractMemoryContext;
+
+import java.util.Arrays;
+
+final class MemoryCells extends AbstractMemoryContext<Byte> {
+    private final byte[] cells = new byte[0x10000];
+
+    @Override
+    public Byte read(int address) {
+        return cells[address];
+    }
+
+    @Override
+    public Byte[] read(int address, int count) {
+        if (address < 0 || count < 0 || address + count > cells.length) {
+            throw new IndexOutOfBoundsException(address + ".." + (address + count));
+        }
+        return Numbers.nativeBytesToBytes(Arrays.copyOfRange(cells, address, address + count));
+    }
+
+    @Override
+    public void write(int address, Byte value) {
+        cells[address] = value;
+        notifyMemoryChanged(address, address);
+    }
+
+    @Override
+    public void write(int address, Byte[] values) {
+        if (address < 0 || address + values.length > cells.length) {
+            throw new IndexOutOfBoundsException(address + ".." + (address + values.length));
+        }
+        for (int i = 0; i < values.length; i++) {
+            cells[address + i] = values[i];
+        }
+        if (values.length > 0) {
+            notifyMemoryChanged(address, address + values.length - 1);
+        }
+    }
+
+    @Override
+    public Byte peek(int address) {
+        return cells[address];
+    }
+
+    @Override
+    public Class<Byte> getCellType() {
+        return Byte.class;
+    }
+}
+----
+
+The main class registers the context in the constructor. In `initialize()`, it offers the user to load compiled programs,
+and adds the function `mem` to expressions.
+
+[source,java]
+.example/ExampleMemory.java
+----
+package example;
+
+import net.emustudio.emulib.application.ApplicationApi;
+import net.emustudio.emulib.application.PluginSettings;
+import net.emustudio.emulib.application.debugging.Symbol;
+import net.emustudio.emulib.application.debugging.ValueType;
+import net.emustudio.emulib.number.Numbers;
+import net.emustudio.emulib.plugin.AbstractPlugin;
+import net.emustudio.emulib.plugin.PluginInitializationException;
+import net.emustudio.emulib.plugin.compiler.ByteCode;
+import net.emustudio.emulib.plugin.compiler.CompiledProgram;
+import net.emustudio.emulib.plugin.compiler.CompilerContext;
+import net.emustudio.emulib.plugin.compiler.ProgramLoader;
+import net.emustudio.emulib.plugin.memory.Memory;
+import net.emustudio.emulib.plugin.memory.MemoryContext;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+
+public class ExampleMemory extends AbstractPlugin implements Memory {
+    private final MemoryCells cells = new MemoryCells();
+
+    public ExampleMemory(long pluginId, ApplicationApi applicationApi, PluginSettings settings) {
+        super(pluginId, applicationApi, settings);
+        applicationApi.getContextPool().register(MemoryContext.class, cells);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public void initialize() throws PluginInitializationException {
+        CompilerContext<ByteCode> compiler = applicationApi.getContextPool().get(CompilerContext.class).orElse(null);
+        if (compiler != null) {
+            compiler.addProgramLoader("memory", new Loader());
+        }
+        applicationApi.getDebugging().register(Symbol.function(
+                "mem", "Byte at an address", ValueType.number(8), List.of(ValueType.number(16)),
+                arguments -> cells.peek((int) arguments.number(0))));
+
+        Optional<Path> image = settings.getPath("image");
+        if (image.isPresent()) {
+            try {
+                cells.write(0, Numbers.nativeBytesToBytes(Files.readAllBytes(image.get())));
+            } catch (IOException | IndexOutOfBoundsException e) {
+                throw new PluginInitializationException("Cannot load " + image.get(), e);
+            }
+        }
+    }
+
+    @Override
+    public void reset() {
+        // RAM keeps its content
+    }
+
+    @Override
+    public void destroy() {
+    }
+
+    @Override
+    public boolean isAutomationSupported() {
+        return true;
+    }
+
+    @Override
+    public boolean isGuiSupported() {
+        return false;
+    }
+
+    @Override
+    public void showGUI() {
+        throw new UnsupportedOperationException();
+    }
+
+    private final class Loader implements ProgramLoader<ByteCode> {
+        @Override
+        public boolean canLoad(CompiledProgram<ByteCode> program) {
+            return true;
+        }
+
+        @Override
+        public void load(CompiledProgram<ByteCode> program) throws IOException {
+            for (ByteCode.Block block : program.getPayload().getBlocks()) {
+                try {
+                    cells.write(block.getAddress(), Numbers.nativeBytesToBytes(block.getData()));
+                } catch (IndexOutOfBoundsException e) {
+                    throw new IOException("The program does not fit in the memory", e);
+                }
+            }
+        }
+    }
+}
+----
+
+== CPU
+
+[source,yaml]
+.cpu/plugin.yaml
+----
+type: cpu
+pluginClass: example.ExampleCpu
+title: Example CPU
+version: 1.0.0
+
+provides:
+  - context: example.ExampleCpuContext
+requires:
+  - context: net.emustudio.emulib.plugin.memory.MemoryContext
+    cellType: java.lang.Byte
+
+settings:
+  - name: frequency_khz
+    label: CPU frequency (kHz)
+    type: float
+    default: 2000
+----
+
+The setting `frequency_khz` makes the speed of the CPU adjustable. `AbstractCPU` reads it, keeps the speed and saves
+changes.
+
+Each CPU has its own context, because the common `CPUContext` cannot know how devices are connected to it. Put the
+interface to a JAR of its own, so that devices can be compiled with it.
+
+[source,java]
+.example/ExampleCpuContext.java
+----
+package example;
+
+import net.emustudio.emulib.plugin.cpu.CPUContext;
+import net.emustudio.emulib.plugin.device.DeviceContext;
+
+public interface ExampleCpuContext extends CPUContext {
+
+    /**
+     * Connects a device to a port.
+     *
+     * @throws IllegalArgumentException if the port is already used
+     */
+    void attachDevice(int port, DeviceContext<Byte> device);
+}
+----
+
+The CPU has four instructions: `00` halts it, `01 nn` loads the register A, `02 pp` reads a port to A and `03 pp` writes A
+to a port.
+
+[source,java]
+.example/ExampleCpu.java
+----
+package example;
+
+import net.emustudio.emulib.application.ApplicationApi;
+import net.emustudio.emulib.application.PluginSettings;
+import net.emustudio.emulib.application.debugging.Debugging;
+import net.emustudio.emulib.application.debugging.Symbol;
+import net.emustudio.emulib.application.debugging.ValueType;
+import net.emustudio.emulib.number.Numbers;
+import net.emustudio.emulib.plugin.PluginInitializationException;
+import net.emustudio.emulib.plugin.cpu.AbstractCPU;
+import net.emustudio.emulib.plugin.cpu.AbstractCPUContext;
+import net.emustudio.emulib.plugin.cpu.DecodedInstruction;
+import net.emustudio.emulib.plugin.cpu.Decoder;
+import net.emustudio.emulib.plugin.cpu.InvalidInstructionException;
+import net.emustudio.emulib.plugin.device.DeviceContext;
+import net.emustudio.emulib.plugin.memory.MemoryContext;
+
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+public class ExampleCpu extends AbstractCPU {
+    private final Map<Integer, DeviceContext<Byte>> devices = new ConcurrentHashMap<>();
+    private MemoryContext<Byte> memory;
+    private volatile int pc;
+    private volatile int a;
+
+    public ExampleCpu(long pluginId, ApplicationApi applicationApi, PluginSettings settings) {
+        super(pluginId, applicationApi, settings);
+        applicationApi.getContextPool().register(ExampleCpuContext.class, new Context());
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public void initialize() throws PluginInitializationException {
+        memory = applicationApi.getContextPool().getOrThrow(MemoryContext.class);
+
+        Debugging debugging = applicationApi.getDebugging();
+        debugging.register(Symbol.value("a", "Register A", ValueType.number(8), () -> a));
+        debugging.addDebugColumn("Address", "hex(addr)");
+        debugging.addDebugColumn("Instruction", "instr()");
+        debugging.addDebugColumn("Opcode", "opcode()");
+        debugging.addStatusEntry("Registers", "PC", "pc");
+        debugging.addStatusEntry("Registers", "A", "a");
+        debugging.addStatusEntry("CPU", "State", "state");
+        debugging.addStatusEntry("CPU", "Frequency", "freq");
+    }
+
+    @Override
+    protected RunState stepInternal() {
+        int opcode = memory.read(pc) & 0xFF;
+        if (opcode == 0) {
+            pc = (pc + 1) & 0xFFFF;
+            addCycles(4);
+            return RunState.STATE_STOPPED_NORMAL;
+        }
+        int operand = memory.read((pc + 1) & 0xFFFF) & 0xFF;
+        switch (opcode) {
+            case 1:
+                a = operand;
+                break;
+            case 2:
+                DeviceContext<Byte> input = devices.get(operand);
+                a = (input != null && input.canRead()) ? input.read(operand) & 0xFF : 0xFF;
+                reportInput("port", operand, a);
+                break;
+            case 3:
+                DeviceContext<Byte> output = devices.get(operand);
+                if (output != null && output.canWrite()) {
+                    output.write(operand, (byte) a);
+                }
+                reportOutput("port", operand, a);
+                break;
+            default:
+                return RunState.STATE_STOPPED_BAD_INSTR;
+        }
+        pc = (pc + 2) & 0xFFFF;
+        addCycles(7);
+        return RunState.STATE_RUNNING;
+    }
+
+    @Override
+    protected void resetInternal(int address) {
+        pc = address;
+        a = 0;
+    }
+
+    @Override
+    protected int getInstructionLocation() {
+        return pc;
+    }
+
+    @Override
+    protected void setInstructionLocationInternal(int address) {
+        pc = address;
+    }
+
+    @Override
+    public int getAddressSpaceSize() {
+        return 0x10000;
+    }
+
+    @Override
+    public void destroy() {
+    }
+
+    @Override
+    public boolean isAutomationSupported() {
+        return true;
+    }
+
+    private DecodedInstruction decode(int address) throws InvalidInstructionException {
+        byte opcode = memory.peek(address);
+        if (opcode == 0) {
+            return new DecodedInstruction(address, 1, "halt", new byte[]{opcode});
+        }
+        if (opcode < 0 || opcode > 3) {
+            throw new InvalidInstructionException("Unknown opcode " + Numbers.formatHex(opcode, 8));
+        }
+        byte operand = memory.peek((address + 1) & 0xFFFF);
+        String[] names = {"load a, ", "in a, ", "out a, "};
+        String text = names[opcode - 1] + Numbers.formatHex(operand, 8);
+        return new DecodedInstruction(address, 2, text, new byte[]{opcode, operand});
+    }
+
+    private final class Context extends AbstractCPUContext implements ExampleCpuContext {
+        Context() {
+            super(ExampleCpu.this);
+        }
+
+        @Override
+        public Decoder getDecoder() {
+            return ExampleCpu.this::decode;
+        }
+
+        @Override
+        public void attachDevice(int port, DeviceContext<Byte> device) {
+            if (devices.putIfAbsent(port, device) != null) {
+                throw new IllegalArgumentException("Port " + Numbers.formatHex(port, 8) + " is already used");
+            }
+        }
+    }
+}
+----
+
+Notes:
+
+* `stepInternal()` is enough. Override also `runInternal()` if the CPU can run faster without returning after every
+  instruction.
+* The default CPU panel does not exist. emuStudio shows what is added by `addStatusEntry`.
+* Fields read by symbols are `volatile` here, because symbols can be read from any thread. A faster way is to have plain
+  fields and accept that the values are out of date while the CPU is running.
+* An interrupt belongs to the context of the CPU, as a method such as `signalInterrupt(byte[] data)`. The CPU accepts it as
+  a separate step, and calls `reportInterrupt`.
+
+== Device
+
+[source,yaml]
+.device/plugin.yaml
+----
+type: device
+pluginClass: example.ExampleTerminal
+title: Example terminal
+version: 1.0.0
+category: communication
+
+provides:
+  - context: net.emustudio.emulib.plugin.device.DeviceContext
+    cellType: java.lang.Byte
+requires:
+  - context: example.ExampleCpuContext
+
+settings:
+  - name: port
+    label: Port
+    type: integer
+    choices: [16, 17, 18]
+    default: 16
+----
+
+The device reads keys and writes characters. In automation, it uses the console instead of its window.
+
+[source,java]
+.example/ExampleTerminal.java
+----
+package example;
+
+import net.emustudio.emulib.application.ApplicationApi;
+import net.emustudio.emulib.application.PluginSettings;
+import net.emustudio.emulib.plugin.AbstractPlugin;
+import net.emustudio.emulib.plugin.PluginInitializationException;
+import net.emustudio.emulib.plugin.device.Device;
+import net.emustudio.emulib.plugin.device.DeviceContext;
+import net.emustudio.emulib.ui.TextArea;
+import net.emustudio.emulib.ui.Window;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InterruptedIOException;
+import java.io.UncheckedIOException;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+
+public class ExampleTerminal extends AbstractPlugin implements Device {
+    private final BlockingQueue<Byte> keys = new ArrayBlockingQueue<>(1024);
+    private final Thread consoleReader = new Thread(this::readConsole, "terminal-input");
+    private final Port port = new Port();
+    private final boolean automation;
+    private Window window;
+    private volatile TextArea text;
+
+    public ExampleTerminal(long pluginId, ApplicationApi applicationApi, PluginSettings settings) {
+        super(pluginId, applicationApi, settings);
+        this.automation = applicationApi.getRunMode().isAutomation();
+        consoleReader.setDaemon(true);
+        applicationApi.getContextPool().register(DeviceContext.class, port);
+    }
+
+    @Override
+    public void initialize() throws PluginInitializationException {
+        ExampleCpuContext cpu = applicationApi.getContextPool().getOrThrow(ExampleCpuContext.class);
+        cpu.attachDevice(settings.getInt("port").orElse(16), port);
+        if (automation) {
+            consoleReader.start();
+        }
+    }
+
+    @Override
+    public void reset() {
+        if (!automation) {      // the console can be read only once
+            keys.clear();
+        }
+    }
+
+    @Override
+    public void destroy() {
+        consoleReader.interrupt();
+    }
+
+    @Override
+    public boolean isAutomationSupported() {
+        return true;
+    }
+
+    @Override
+    public boolean isGuiSupported() {
+        return true;
+    }
+
+    @Override
+    public void showGUI() {
+        if (window == null) {
+            window = applicationApi.getGUI().window(getDescriptor().getTitle());
+            text = window.textArea().editable(false).grow();
+            window.row().textField("Input").onEnter(this::send);
+        }
+        window.show();
+    }
+
+    private void send(String line) {
+        for (char c : line.toCharArray()) {
+            keys.offer((byte) c);
+        }
+    }
+
+    private void readConsole() {
+        try {
+            InputStream input = applicationApi.getConsole().in();
+            for (int key = input.read(); key != -1; key = input.read()) {
+                keys.put((byte) key);
+            }
+        } catch (InterruptedException | InterruptedIOException e) {
+            // the computer is closing
+        } catch (IOException e) {
+            applicationApi.getDialogs().showError("Cannot read the console: " + e.getMessage(), "Terminal");
+        }
+    }
+
+    private final class Port implements DeviceContext<Byte> {
+        @Override
+        public Class<Byte> getDataType() {
+            return Byte.class;
+        }
+
+        @Override
+        public boolean canRead() {
+            return true;
+        }
+
+        @Override
+        public boolean canWrite() {
+            return true;
+        }
+
+        @Override
+        public Byte read(int address) {
+            Byte key = keys.poll();
+            return key == null ? 0 : key;
+        }
+
+        @Override
+        public void write(int address, Byte value) {
+            if (automation) {
+                try {
+                    applicationApi.getConsole().out().write(value);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            } else if (text != null) {
+                text.append(String.valueOf((char) (value & 0x7F)));
+            }
+        }
+    }
+}
+----
+
+Notes:
+
+* The window is described once. emuStudio draws it graphically or in a text terminal.
+* Callbacks run on the UI thread, `read` and `write` on the emulation thread. Data between them must be thread-safe.
+* `read` returns 0 if no key is ready. It must not wait for one, because the CPU could not be paused or stopped. So the
+  console is read in a separate thread.
+* A device which cannot be read or written returns `false` in `canRead()` or `canWrite()`. The CPU can ask only once, when
+  the device is attached.
+
+== Compiler
+
+[source,yaml]
+.compiler/plugin.yaml
+----
+type: compiler
+pluginClass: example.ExampleCompiler
+title: Example compiler
+version: 1.0.0
+
+provides:
+  - context: net.emustudio.emulib.plugin.compiler.CompilerContext
+----
+
+The source code of this compiler has one hexadecimal byte per line, with an optional comment after `;`.
+
+[source,java]
+.example/ExampleCompiler.java
+----
+package example;
+
+import net.emustudio.emulib.application.ApplicationApi;
+import net.emustudio.emulib.application.PluginSettings;
+import net.emustudio.emulib.application.annotations.Annotations;
+import net.emustudio.emulib.io.FileType;
+import net.emustudio.emulib.io.IntelHEX;
+import net.emustudio.emulib.plugin.compiler.AbstractCompiler;
+import net.emustudio.emulib.plugin.compiler.ByteCode;
+import net.emustudio.emulib.plugin.compiler.CompiledProgram;
+import net.emustudio.emulib.plugin.compiler.CompilerContext;
+import net.emustudio.emulib.plugin.compiler.DefaultCompilerContext;
+import net.emustudio.emulib.plugin.compiler.LexicalAnalyzer;
+import net.emustudio.emulib.plugin.compiler.SourceCodePosition;
+import net.emustudio.emulib.plugin.compiler.Token;
+import net.emustudio.emulib.plugin.compiler.TokenType;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.OptionalInt;
+
+public class ExampleCompiler extends AbstractCompiler {
+    private final DefaultCompilerContext<ByteCode> context = new DefaultCompilerContext<>();
+
+    public ExampleCompiler(long pluginId, ApplicationApi applicationApi, PluginSettings settings) {
+        super(pluginId, applicationApi, settings);
+        applicationApi.getContextPool().register(CompilerContext.class, context);
+    }
+
+    @Override
+    protected void compileInternal(Path source, Path output) throws IOException {
+        IntelHEX hex = new IntelHEX();
+        int address = 0;
+        int lineNumber = 0;
+        for (String line : Files.readAllLines(source)) {
+            lineNumber++;
+            String code = line.split(";", 2)[0].trim();
+            if (code.isEmpty()) {
+                continue;
+            }
+            SourceCodePosition position = new SourceCodePosition(source, lineNumber, 0);
+            if (!code.matches("[0-9A-Fa-f]{2}")) {
+                error("Expected two hexadecimal digits, but found: " + code, position);
+                continue;
+            }
+            hex.add((byte) Integer.parseInt(code, 16));
+            annotate(address, address + 1, Annotations.Kind.SOURCE, line, position);
+            address++;
+        }
+        if (!hasErrors()) {
+            hex.generate(output);
+            publish(context, new CompiledProgram<>(new ByteCode(hex.getCode()), output, OptionalInt.of(0)));
+        }
+    }
+
+    @Override
+    public List<FileType> getSourceFileTypes() {
+        return List.of(new FileType("Example source code", "exs"));
+    }
+
+    @Override
+    public List<FileType> getOutputFileTypes() {
+        return List.of(new FileType("Intel HEX", "hex"));
+    }
+
+    @Override
+    public LexicalAnalyzer createLexer() {
+        return new Lexer();
+    }
+
+    @Override
+    public void initialize() {
+    }
+
+    @Override
+    public void reset() {
+    }
+
+    @Override
+    public void destroy() {
+    }
+
+    @Override
+    public boolean isAutomationSupported() {
+        return true;
+    }
+
+    private static final class Lexer implements LexicalAnalyzer {
+        private String text = "";
+        private int position;
+
+        @Override
+        public void reset(char[] text, int offset, int length) {
+            this.text = new String(text, offset, length);
+            this.position = 0;
+        }
+
+        @Override
+        public Token next() {
+            int start = position;
+            if (start == text.length()) {
+                return new Token(TokenType.EOF, start, "");
+            }
+            if (text.charAt(start) == ';') {
+                int end = text.indexOf('\n', start);
+                position = end < 0 ? text.length() : end;
+                return new Token(TokenType.COMMENT, start, text.substring(start, position));
+            }
+            position++;
+            char c = text.charAt(start);
+            TokenType type = Character.isWhitespace(c) ? TokenType.WHITESPACE
+                    : Character.digit(c, 16) >= 0 ? TokenType.LITERAL : TokenType.ERROR;
+            return new Token(type, start, String.valueOf(c));
+        }
+    }
+}
+----
+
+Notes:
+
+* The program and the annotations are published only if the compilation succeeds.
+* Only the user starts a compilation, and only the user chooses where the program is loaded.
+* Compilers with an ANTLR grammar use `AntlrLexer` for highlighting and `SyntaxErrorListener` for syntax errors, both from
+  `net.emustudio.emulib.plugin.compiler.antlr`.
+* A path in an include directive should be a token of the type `INCLUDE_PATH`. The editor can then open the file.
+
+== Automation
+
+Automation runs the computer without any interaction with the user. emuStudio refuses it if any plugin returns `false` in
+`isAutomationSupported()`. A plugin which supports it:
+
+* reads input from a file or from `Console.in()`, and writes output to a file or to `Console.out()`,
+* does not wait for input on the emulation thread, but reads `Console.in()` in its own thread,
+* does not wait for the user. `Dialogs` do not wait either: messages are logged, and questions are answered with nothing or
+  `CANCEL`.
+
+With a GUI, emuStudio calls `showGUI()` of every memory and device which supports it, so the user can watch. Without a GUI,
+it is not called.
+
+`ApplicationApi.getRunMode()` returns the mode: `GUI`, `CLI`, `GUI_AUTO` or `CLI_AUTO`.
