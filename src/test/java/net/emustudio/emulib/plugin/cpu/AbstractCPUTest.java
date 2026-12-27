@@ -15,16 +15,13 @@ import static org.junit.Assert.*;
 
 public class AbstractCPUTest {
     @Test
-    public void resetUsesConfiguredProgramLocation() {
-        ApplicationApi application = createMock(ApplicationApi.class);
-        expect(application.getProgramLocation()).andReturn(123);
-        replay(application);
-        AbstractCPUStub cpu = new AbstractCPUStub(application, createNiceMock(PluginSettings.class));
+    public void resetWithoutLocationUsesZero() {
+        AbstractCPUStub cpu = new AbstractCPUStub(createNiceMock(ApplicationApi.class), createNiceMock(PluginSettings.class));
+        cpu.location = 123;
 
         cpu.reset();
 
-        assertEquals(123, cpu.location);
-        verify(application);
+        assertEquals(0, cpu.location);
     }
 
     @Test
@@ -71,13 +68,5 @@ public class AbstractCPUTest {
 
         assertEquals(1, cpu.destroyed);
         verify(application);
-    }
-
-    @Test
-    public void capabilitiesDoNotNeedExecutionInfrastructure() {
-        AbstractCPUStub cpu = new AbstractCPUStub(createNiceMock(ApplicationApi.class), createNiceMock(PluginSettings.class));
-
-        assertFalse(cpu.isShowSettingsSupported());
-        assertTrue(cpu.isAutomationSupported());
     }
 }

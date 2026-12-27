@@ -14,10 +14,5 @@ import net.emustudio.emulib.plugin.Plugin;
  */
 @SuppressWarnings("unused")
 public interface Memory extends Plugin {
-
-    @Override
-    default boolean isAutomationSupported() {
-        return true;
-    }
 }
 

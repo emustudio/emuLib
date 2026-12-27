@@ -37,5 +37,6 @@ public class AbstractCPUStub extends AbstractCPU {
     }
     @Override public int getAddressSpaceSize() { return 256; }
     @Override public Decoder getDecoder() { return null; }
+    @Override public boolean isAutomationSupported() { return true; }
     @Override public void initialize() { }
 }

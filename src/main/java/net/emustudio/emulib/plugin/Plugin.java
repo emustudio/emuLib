@@ -2,123 +2,62 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin;
 
-import net.emustudio.emulib.application.ApplicationApi;
-
-import javax.swing.*;
-import java.util.concurrent.CompletableFuture;
-
 /**
- * Plugin main interface. This interface is available only to emuStudio, not to other plugins. Plugins communicate
- * with each other using special entities called "contexts".
+ * Main interface of every plugin. Only emuStudio calls it; other plugins use {@link Context contexts}.
  * <p>
- * CONTRACT:
+ * The main class of a plugin implements {@link net.emustudio.emulib.plugin.compiler.Compiler},
+ * {@link net.emustudio.emulib.plugin.cpu.CPU}, {@link net.emustudio.emulib.plugin.memory.Memory} or
+ * {@link net.emustudio.emulib.plugin.device.Device}, is named in the {@link PluginDescriptor plugin descriptor}, and has
+ * this public constructor:
+ * <pre>{@code
+ * public MyPlugin(long pluginId, ApplicationApi applicationApi, PluginSettings settings)
+ * }</pre>
  * <p>
- * Each plugin must meet several requirements:
- * <p>
- * - this interface, or its derivative, must be implemented by one and only one class (so-called "root class")
- * - the plugin JAR declares the root class, type, and metadata in {@value PluginDescriptor#RESOURCE}
- * - the root class has to have single constructor with 3 parameters (see below).
- * <p>
- * The constructor signature has to look like this:
- * <p>
- * <code>
- * SamplePlugin(long pluginId, ApplicationApi emustudio, PluginSettings settings) {
- * ...
- * }
- * </code>
- * <p>
- * 1. <code>pluginId</code> is a unique plugin identification. Operations around plugin contexts require it as input argument.
- * <p>
- * 2. <code>emustudio</code> is the API provided by emuStudio application, to be used by plugins.
- * <p>
- * 3. <code>settings</code> plugin's settings. A plugin can use it for reading/writing its custom settings. Updated settings
- * are saved immediately in the configuration file, in the same thread.
- * <p>
- * NOTE: Plugins should register the contexts they provide into the {@link net.emustudio.emulib.application.plugins.ContextPool},
- * which can be obtained from {@link ApplicationApi} API.
- * <p>
- * Plugins must not try to obtain contexts from the context pool from plugin constructor. The reason is that the order
- * of plugin context registration is fixed, and in the plugin construction time some contexts don't need to be available
- * yet. Plugin contexts can be safely obtained within {@link Plugin#initialize()} method.
+ * Lifecycle:
+ * <ol>
+ *     <li>emuStudio calls the constructors. A plugin registers its contexts here and only here. It must not get contexts
+ *     of other plugins yet, because they might not exist.</li>
+ *     <li>emuStudio calls {@link #initialize()} of the compiler, then of the memory, the CPU and the devices, in any
+ *     order. Plugins get contexts and register debugging symbols here.</li>
+ *     <li>The computer runs. {@link #reset()} can be called many times.</li>
+ *     <li>emuStudio calls {@link #destroy()}.</li>
+ * </ol>
  */
-@SuppressWarnings("unused")
 public interface Plugin {
 
     /**
-     * Returns the descriptor declared by this plugin's root class.
+     * Returns the descriptor of this plugin.
      *
-     * @return the plugin descriptor
-     * @throws IllegalArgumentException if the descriptor is missing or invalid
-     * @see PluginDescriptor#forClass(Class)
+     * @return descriptor, always the same
      */
-    default PluginDescriptor getPluginDescriptor() {
-        return PluginDescriptor.forClass(getClass());
-    }
+    PluginDescriptor getDescriptor();
 
     /**
-     * Initialize plugin.
+     * Tells whether the plugin can work without any interaction with the user, with or without a GUI. Its input and
+     * output are then files or the {@link net.emustudio.emulib.application.Console console}.
      * <p>
-     * Called once, after all plugins were created. Here the plugin can request already registered contexts from the
-     * {@link ApplicationApi#getContextPool()}.
+     * emuStudio refuses automation if any plugin of the computer returns false.
      *
-     * @throws PluginInitializationException thrown when initialization process was not successful
+     * @return true if the plugin supports automation
      */
-    default void initialize() throws PluginInitializationException {
-    }
+    boolean isAutomationSupported();
 
     /**
-     * Reset plugin to its "initial state", as it was after calling {@link Plugin#initialize()}.
-     */
-    default void reset() {
-    }
-
-    /**
-     * Starts configured work after reset during automatic emulation, independently of the GUI.
-     * Complete the returned future when the plugin is ready for the first guest instruction.
-     */
-    default CompletableFuture<Void> startAutomation() {
-        return CompletableFuture.completedFuture(null);
-    }
-
-    /**
-     * Requests cooperative stop, including when startup failed or was skipped. Return promptly
-     * and complete the future when the plugin's automation workers have stopped accessing the machine.
-     */
-    default CompletableFuture<Void> stopAutomation() {
-        return CompletableFuture.completedFuture(null);
-    }
-
-    /**
-     * Destroys all plugin resources (unregister contexts, stop threads, dispose windows).
-     * <p>
-     * Called when the user closes the emulator.
-     */
-    default void destroy() {
-    }
-
-    /**
-     * Show GUI of plugin settings. Called only if {@link #isShowSettingsSupported()} returns true.
+     * Prepares the plugin for work. It is called once.
      *
-     * @param parent emuStudio main window
+     * @throws PluginInitializationException if the plugin cannot work, for example because it is not connected to a
+     *                                       plugin it needs. The message is shown to the user.
      */
-    default void showSettings(JFrame parent) {
-    }
+    void initialize() throws PluginInitializationException;
 
     /**
-     * Check if {@link #showSettings(JFrame)} is supported by this plugin.
-     *
-     * @return true if the plugin has a GUI for settings; false otherwise
+     * Brings the plugin to the state the real device has after a reset. The CPU does not run at that time.
      */
-    default boolean isShowSettingsSupported() {
-        return false;
-    }
+    void reset();
 
     /**
-     * Determines if this plugin supports emulation automation.
-     *
-     * @return true if the plugin supports emulation automation; false otherwise
+     * Releases everything the plugin holds: threads, files, windows. It is called once, when the computer is closed, even if
+     * {@link #initialize()} failed.
      */
-    default boolean isAutomationSupported() {
-        return false;
-    }
+    void destroy();
 }

@@ -25,6 +25,7 @@ import java.util.OptionalInt;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
+import static org.easymock.EasyMock.createNiceMock;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
@@ -76,11 +77,27 @@ public class AbstractCompilerTest {
             return List.of(new FileType("Intel HEX", "hex", "ihex"));
         }
 
+        @Override
+        public boolean isAutomationSupported() {
+            return true;
+        }
+
+        @Override
+        public void initialize() {
+        }
+
+        @Override
+        public void reset() {
+        }
+
+        @Override
+        public void destroy() {
+        }
     }
 
     @Rule public TemporaryFolder temp = new TemporaryFolder();
 
-    private final TestCompiler compiler = new TestCompiler(0, ApplicationApi.UNAVAILABLE, new InMemoryPluginSettings(PluginDescriptor.forClass(TestCompiler.class)));
+    private final TestCompiler compiler = new TestCompiler(0, createNiceMock(ApplicationApi.class), new InMemoryPluginSettings(PluginDescriptor.forClass(TestCompiler.class)));
     private final AbstractCompilerContext<ByteCode> context = new AbstractCompilerContext<>() {
         @Override
         public Class<ByteCode> getPayloadClass() {
@@ -227,7 +244,7 @@ public class AbstractCompilerTest {
 
     @Test
     public void testRemovedListenerIsNotNotified() {
-        TestCompiler other = new TestCompiler(0, ApplicationApi.UNAVAILABLE, new InMemoryPluginSettings(PluginDescriptor.forClass(TestCompiler.class)));
+        TestCompiler other = new TestCompiler(0, createNiceMock(ApplicationApi.class), new InMemoryPluginSettings(PluginDescriptor.forClass(TestCompiler.class)));
         CompilerListener listener = m -> events.add("message");
         other.addCompilerListener(listener);
         other.removeCompilerListener(listener);

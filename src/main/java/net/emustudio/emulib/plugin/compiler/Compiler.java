@@ -95,14 +95,4 @@ public interface Compiler extends Plugin {
      * @return the supported output file types
      */
     List<FileType> getOutputFileTypes();
-
-    /**
-     * Determine if automation is supported.
-     *
-     * @return true by default
-     */
-    @Override
-    default boolean isAutomationSupported() {
-        return true;
-    }
 }

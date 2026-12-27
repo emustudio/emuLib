@@ -21,7 +21,7 @@ import java.util.Optional;
  *     <li>The user changes settings in the Settings dialog, which emuStudio builds from the descriptor. The changes are
  *     visible to the plugin after a restart.</li>
  *     <li>A plugin can change its settings, too. The change is visible to the plugin at once, and it is saved. In
- *     automation it is not saved.</li>
+ *     {@link RunMode#isAutomation() automation} it is not saved.</li>
  *     <li>emuStudio stores the declared default values when the user adds the plugin to a computer, and when he saves
  *     the Settings dialog. Therefore, {@code get...} methods return only the stored value, and never the declared default.
  *     A setting can have no value, for example if it has no default or was removed. If the plugin needs the declared

@@ -7,114 +7,64 @@ import net.emustudio.emulib.application.plugins.ContextPool;
 import net.emustudio.emulib.ui.Dialogs;
 import net.emustudio.emulib.ui.GUI;
 
-import net.jcip.annotations.ThreadSafe;
-
 /**
- * emuStudio application API.
+ * Services which emuStudio offers to a plugin.
  * <p>
- * Plugins can use it for the communication with emuStudio.
+ * Every plugin gets its own instance in the constructor. A plugin must not give it to other plugins, because emuStudio
+ * uses it to recognize the caller: for example, the {@link #getContextPool() context pool} returns contexts of the
+ * plugins which are connected to the caller.
+ * <p>
+ * Any thread can call all methods at any time.
  */
-@SuppressWarnings("unused")
-@ThreadSafe
 public interface ApplicationApi {
 
     /**
-     * Returns controls for the virtual computer. Commands are available after initialization
-     * and until shutdown begins.
+     * Returns the way emuStudio runs.
+     *
+     * @return run mode, always the same
      */
-    MachineControl getMachineControl();
+    RunMode getRunMode();
 
     /**
-     * Returns the active computer's live annotations, or null when unavailable.
-     */
-    MemoryAnnotations getAnnotations();
-
-    /**
-     * Get context pool.
-     * <p>
-     * Context pool is used for registration and obtaining plugin contexts, which are used in plugin communication.
+     * Returns contexts of the connected plugins.
      *
      * @return context pool
      */
     ContextPool getContextPool();
 
     /**
-     * Get dialogs object.
-     * <p>
-     * Dialogs object can be used by plugins to display common dialogs like information/error messages, or ask user
-     * for input, like read integer/double value or ask for confirmation.
+     * Returns the control of the whole computer.
      *
-     * @return dialogs object
+     * @return machine control
      */
-    Dialogs getDialogs();
+    MachineControl getMachineControl();
 
     /**
-     * Get GUI object.
-     * <p>
-     * GUI object can be used by plugins to create common Swing components like labels, buttons, panels, etc.
-     * The implementation is provided by the host application.
+     * Returns notes attached to memory addresses.
      *
-     * @return GUI object, or null if GUI is not available
+     * @return annotations
+     */
+    MemoryAnnotations getAnnotations();
+
+    /**
+     * Returns the console, which plugins use for input and output in automation.
+     *
+     * @return console
+     * @throws IllegalStateException if emuStudio is not in automation, see {@link RunMode#isAutomation()}
+     */
+    Console getConsole();
+
+    /**
+     * Returns the factory of plugin windows.
+     *
+     * @return user interface; it works in every run mode
      */
     GUI getGUI();
 
     /**
-     * Sets program start location (usually a memory address).
-     * <p>
-     * This method is usually called by a compiler when it finishes compilation process, if it's clear at
-     * which memory location the compiled program starts. The start location is then used by CPU, in a reset
-     * operation - PC (program counter, or something similar) is usually set to this location.
+     * Returns messages and questions for the user.
      *
-     * @param location program start location (usually a memory address)
+     * @return dialogs; in automation they do not wait for the user
      */
-    void setProgramLocation(int location);
-
-    /**
-     * Gets program start location (usually a memory address).
-     * <p>
-     * This method is usually called by a CPU in a reset operation - PC (program counter, or something similar) is
-     * usually set to this location.
-     *
-     * @return program's start address in memory
-     */
-    int getProgramLocation();
-
-    /**
-     * Unavailable API for creating plugins outside emuStudio, such as in tests.
-     */
-    ApplicationApi UNAVAILABLE = new ApplicationApi() {
-        @Override
-        public MachineControl getMachineControl() {
-            return MachineControl.UNAVAILABLE;
-        }
-
-        @Override
-        public MemoryAnnotations getAnnotations() {
-            return null;
-        }
-
-        @Override
-        public ContextPool getContextPool() {
-            return null;
-        }
-
-        @Override
-        public Dialogs getDialogs() {
-            return null;
-        }
-
-        @Override
-        public GUI getGUI() {
-            return null;
-        }
-
-        @Override
-        public void setProgramLocation(int location) {
-        }
-
-        @Override
-        public int getProgramLocation() {
-            return 0;
-        }
-    };
+    Dialogs getDialogs();
 }

@@ -130,9 +130,4 @@ public interface CPU extends Plugin {
     default List<DebuggerColumn<?>> getDebuggerColumns(Decoder instructions) {
         return List.of();
     }
-
-    @Override
-    default boolean isAutomationSupported() {
-        return true;
-    }
 }

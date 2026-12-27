@@ -26,7 +26,7 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
 
     @Override
     public final void reset() {
-        reset(applicationApi.getProgramLocation());
+        reset(0);
     }
 
     @Override
