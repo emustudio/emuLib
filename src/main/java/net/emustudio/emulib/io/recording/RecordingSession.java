@@ -3,11 +3,13 @@
 package net.emustudio.emulib.io.recording;
 
 import net.jcip.annotations.ThreadSafe;
-import org.jcodec.api.awt.AWTSequenceEncoder;
+import org.jcodec.api.SequenceEncoder;
 import org.jcodec.common.AudioFormat;
 import org.jcodec.common.DemuxerTrackMeta;
 import org.jcodec.common.io.FileChannelWrapper;
 import org.jcodec.common.io.NIOUtils;
+import org.jcodec.common.model.ColorSpace;
+import org.jcodec.common.model.Picture;
 import org.jcodec.common.model.Rational;
 import org.jcodec.containers.mp4.MP4Packet;
 import org.jcodec.containers.mp4.demuxer.MP4Demuxer;
@@ -16,14 +18,13 @@ import org.jcodec.containers.mp4.muxer.CodecMP4MuxerTrack;
 import org.jcodec.containers.mp4.muxer.MP4Muxer;
 import org.jcodec.containers.mp4.muxer.PCMMP4MuxerTrack;
 
-import java.awt.Graphics2D;
-import java.awt.image.BufferedImage;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -31,6 +32,7 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
@@ -39,8 +41,9 @@ import java.util.zip.GZIPOutputStream;
  *
  * <p>Video frames and audio arrive independently. Inputs are copied before returning, so producers may reuse their
  * buffers. Video is encoded on a dedicated worker into a temporary file; audio is stored compressed in another
- * temporary file and muxed in on {@link #stop(Path)}. Capture never waits for the worker: exceeding the bounded
- * queue fails the session instead of slowing emulation. Check {@link #getFailure()} when capture returns false.
+ * temporary file and muxed in on {@link #stop(Path)}. Capture never waits for the worker: exceeding the queue, which
+ * is limited in length and in memory, fails the session instead of slowing emulation. Check {@link #getFailure()} when
+ * capture returns false.
  *
  * <p>Audio is signed 16-bit little-endian stereo PCM at the configured sample rate. Producers own frame pacing,
  * synthesis and mixing.
@@ -63,13 +66,15 @@ public final class RecordingSession implements AutoCloseable {
     final Path videoFile;
     final Path audioFile;
     private final FileChannelWrapper videoChannel;
-    private final AWTSequenceEncoder encoder;
+    private final SequenceEncoder encoder;
     private final OutputStream audioOutput;
     private final Thread worker;
     private final Object stopLock = new Object();
     private final int width;
     private final int height;
     private final int audioSampleRate;
+    private final long maxQueuedBytes;
+    private final AtomicLong queuedBytes = new AtomicLong();
     private long videoFrames; // owned by worker
     private long audioBytes; // owned by worker
     private boolean stopped; // guarded by this
@@ -87,6 +92,11 @@ public final class RecordingSession implements AutoCloseable {
      * @throws IllegalArgumentException if dimensions, frame rate or sample rate are invalid
      */
     public RecordingSession(int width, int height, int videoScale, int videoRate, int audioSampleRate) throws IOException {
+        this(width, height, videoScale, videoRate, audioSampleRate, Runtime.getRuntime().maxMemory() / 4);
+    }
+
+    RecordingSession(int width, int height, int videoScale, int videoRate, int audioSampleRate,
+                     long maxQueuedBytes) throws IOException {
         if (width <= 0 || height <= 0 || (width & 1) != 0 || (height & 1) != 0) {
             throw new IllegalArgumentException("Recording dimensions must be positive and even");
         }
@@ -96,12 +106,13 @@ public final class RecordingSession implements AutoCloseable {
         this.width = width;
         this.height = height;
         this.audioSampleRate = audioSampleRate;
+        this.maxQueuedBytes = maxQueuedBytes;
         this.videoFile = Files.createTempFile(TEMP_FILE_PREFIX, ".mp4");
         Path audio = null;
         FileChannelWrapper channel = null;
         try {
             channel = NIOUtils.writableChannel(videoFile.toFile());
-            this.encoder = new AWTSequenceEncoder(channel, Rational.R(videoRate, videoScale));
+            this.encoder = SequenceEncoder.createWithFps(channel, Rational.R(videoRate, videoScale));
             audio = Files.createTempFile(TEMP_FILE_PREFIX, ".pcm.gz");
             this.audioOutput = new GZIPOutputStream(new BufferedOutputStream(Files.newOutputStream(audio)), COMPRESSION_BUFFER_SIZE);
         } catch (IOException | RuntimeException e) {
@@ -120,23 +131,20 @@ public final class RecordingSession implements AutoCloseable {
     /**
      * Captures one video frame.
      *
-     * @param frame video frame of the recording size; null frames are ignored
-     * @return false if the frame was ignored, or the session is stopped or failed
+     * @param pixels pixels of the frame, row by row from the top left corner, each as {@code 0xRRGGBB}; the highest
+     *               byte is ignored. The array may be reused after this call.
+     * @return false if the session is stopped or failed. A wrong number of pixels fails the session.
+     * @throws NullPointerException if an active producer passes null
      */
-    public synchronized boolean captureVideo(BufferedImage frame) {
-        if (!canCapture() || frame == null) return false;
-        if (frame.getWidth() != width || frame.getHeight() != height) {
-            return fail(new IOException("Recording frame size changed during capture"));
+    public synchronized boolean captureVideo(int[] pixels) {
+        if (!canCapture()) return false;
+        if (Objects.requireNonNull(pixels).length != width * height) {
+            return fail(new IOException("Recording frame must have " + width + "x" + height + " pixels, but has "
+                    + pixels.length + " in total"));
         }
-        BufferedImage copy = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-        Graphics2D graphics = copy.createGraphics();
-        try {
-            graphics.drawImage(frame, 0, 0, null);
-        } finally {
-            graphics.dispose();
-        }
-        return enqueue(() -> {
-            encoder.encodeImage(copy);
+        int[] copy = pixels.clone();
+        return enqueue((long) copy.length * Integer.BYTES, () -> {
+            encoder.encodeNativeFrame(toPicture(copy));
             videoFrames++;
         });
     }
@@ -158,7 +166,7 @@ public final class RecordingSession implements AutoCloseable {
         }
         if (length == 0) return true;
         byte[] copy = Arrays.copyOf(pcmSamples, length);
-        return enqueue(() -> {
+        return enqueue(copy.length, () -> {
             audioOutput.write(copy);
             audioBytes += copy.length;
         });
@@ -218,6 +226,19 @@ public final class RecordingSession implements AutoCloseable {
         stop(null);
     }
 
+    private Picture toPicture(int[] pixels) {
+        Picture picture = Picture.create(width, height, ColorSpace.RGB);
+        byte[] rgb = picture.getPlaneData(0);
+        int i = 0;
+        for (int pixel : pixels) {
+            // jcodec stores components as signed bytes with zero in the middle of the range
+            rgb[i++] = (byte) ((pixel >> 16 & 0xFF) - 128);
+            rgb[i++] = (byte) ((pixel >> 8 & 0xFF) - 128);
+            rgb[i++] = (byte) ((pixel & 0xFF) - 128);
+        }
+        return picture;
+    }
+
     private boolean canCapture() {
         return !stopped && failure == null;
     }
@@ -227,8 +248,20 @@ public final class RecordingSession implements AutoCloseable {
         return false;
     }
 
-    private boolean enqueue(Task task) {
-        return queue.offer(task) || fail(new IOException("Recording encoder could not keep up with capture"));
+    private boolean enqueue(long bytes, Task task) {
+        long waiting = queuedBytes.get();
+        boolean fits = waiting == 0 || waiting + bytes <= maxQueuedBytes;
+        if (fits) {
+            queuedBytes.addAndGet(bytes);
+            fits = queue.offer(() -> {
+                try {
+                    task.run();
+                } finally {
+                    queuedBytes.addAndGet(-bytes);
+                }
+            });
+        }
+        return fits || fail(new IOException("Recording encoder could not keep up with capture"));
     }
 
     private void drainQueue() {
@@ -238,7 +271,7 @@ public final class RecordingSession implements AutoCloseable {
                 if (failure == null) {
                     try {
                         task.run();
-                    } catch (IOException | RuntimeException e) {
+                    } catch (Throwable e) { // the worker must live until STOP, even after OutOfMemoryError
                         failure = new IOException("Could not record video or audio", e);
                     }
                 }
@@ -262,18 +295,22 @@ public final class RecordingSession implements AutoCloseable {
 
     private void export(Path target) throws IOException {
         if (videoFrames == 0) throw new IOException("Recording contains no video frames");
-        Path output = Files.createTempFile(TEMP_FILE_PREFIX, ".mp4");
+        Path directory = target.toAbsolutePath().getParent();
+        if (directory == null) throw new IOException("Recording target is not a file: " + target);
+        if (!Files.isDirectory(directory)) Files.createDirectories(directory);
+        // The move is atomic only from the same file system. Other moves delete an existing target first, and lose it
+        // if they fail.
+        Path output = Files.createTempFile(directory, TEMP_FILE_PREFIX, ".mp4");
         try {
             if (audioBytes == 0) {
                 Files.copy(videoFile, output, StandardCopyOption.REPLACE_EXISTING);
             } else {
                 muxAudio(output);
             }
-            if (target.getParent() != null) Files.createDirectories(target.getParent());
             try {
+                Files.move(output, target, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
                 Files.move(output, target, StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException e) {
-                Files.copy(output, target, StandardCopyOption.REPLACE_EXISTING);
             }
         } finally {
             Files.deleteIfExists(output);

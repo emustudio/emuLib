@@ -20,8 +20,9 @@ public interface AudioSink extends AutoCloseable {
      * @param sampleRate frames per second
      * @param channels number of interleaved channels
      * @return an open sink owned by the caller
-     * @throws IllegalArgumentException if the format is invalid or unsupported
-     * @throws LineUnavailableException if no audio device can be opened
+     * @throws IllegalArgumentException if the sample rate or the number of channels is not positive
+     * @throws LineUnavailableException if there is no audio device, if no device supports the format, or if the device
+     * cannot be opened
      */
     static AudioSink open(int sampleRate, int channels) throws LineUnavailableException {
         return JavaSoundAudioSink.open(sampleRate, channels);

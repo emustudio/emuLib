@@ -46,10 +46,10 @@ dependencies {
 
   implementation 'org.snakeyaml:snakeyaml-engine:3.2'
   implementation 'org.jcodec:jcodec:0.2.3'
-  implementation 'org.jcodec:jcodec-javase:0.2.3'
 
   // tests interpret grammars, so there are no generated parsers
   testImplementation "org.antlr:antlr4:${versions.antlr}"
+  testImplementation 'org.jcodec:jcodec-javase:0.2.3'
   testImplementation 'junit:junit:4.13.2'
   testImplementation 'org.easymock:easymock:5.6.0'
 }
