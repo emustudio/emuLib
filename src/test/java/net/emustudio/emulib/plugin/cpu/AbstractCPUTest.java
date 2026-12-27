@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -203,6 +204,87 @@ public class AbstractCPUTest {
 
         assertTrue(interrupted.get());
         assertEquals(STATE_STOPPED_BREAK, context.getRunState());
+    }
+
+    @Test
+    public void testRunCancelledByListenerExecutesNothing() {
+        for (Runnable cancel : List.<Runnable>of(cpu::pause, cpu::stop, () -> Thread.currentThread().interrupt())) {
+            CPUListener listener = new CPUListener() {
+                @Override
+                public void runStateChanged(RunState runState) {
+                    if (runState == STATE_RUNNING) {
+                        cancel.run();
+                    }
+                }
+            };
+            cpu.reset(0);
+            context.addCPUListener(listener);
+            cpu.run();
+            context.removeCPUListener(listener);
+            Thread.interrupted();
+
+            assertEquals(0, cpu.executed);
+        }
+        assertEquals(STATE_STOPPED_BREAK, context.getRunState());
+    }
+
+    @Test
+    public void testStopByListenerIsTheFinalState() {
+        context.addCPUListener(new CPUListener() {
+            @Override
+            public void runStateChanged(RunState runState) {
+                if (runState == STATE_RUNNING) {
+                    cpu.stop();
+                }
+            }
+        });
+
+        assertEquals(STATE_STOPPED_NORMAL, cpu.run());
+        assertEquals(0, cpu.executed);
+    }
+
+    @Test
+    public void testRunOnInterruptedThreadExecutesNothing() {
+        Thread.currentThread().interrupt();
+        RunState state = cpu.run();
+
+        assertTrue(Thread.interrupted());
+        assertEquals(STATE_STOPPED_BREAK, state);
+        assertEquals(0, cpu.executed);
+    }
+
+    @Test(timeout = 10_000)
+    public void testExecutionWaitsForListenersOfPreviousChange() throws Exception {
+        haltAt(4);
+        for (Callable<RunState> execution : List.<Callable<RunState>>of(cpu::step, cpu::run)) {
+            cpu.reset(0);
+            cpu.executed = 0;
+            CountDownLatch called = new CountDownLatch(1);
+            CountDownLatch released = new CountDownLatch(1);
+            CPUListener listener = new CPUListener() {
+                @Override
+                public void internalStateChanged() {
+                    called.countDown();
+                    Unchecked.run(released::await);
+                }
+            };
+            context.addCPUListener(listener);
+            Thread user = new Thread(() -> cpu.setInstructionLocation(3));
+            user.start();
+            called.await();
+
+            Future<RunState> result = emulationThread.submit(execution);
+            try {
+                assertThrows(TimeoutException.class, () -> result.get(100, TimeUnit.MILLISECONDS));
+                assertEquals(0, cpu.executed);
+            } finally {
+                released.countDown();
+            }
+            result.get();
+            user.join();
+            assertTrue(cpu.executed > 0);
+            context.removeCPUListener(listener);
+        }
     }
 
     @Test

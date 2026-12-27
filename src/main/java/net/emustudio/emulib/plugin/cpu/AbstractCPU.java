@@ -182,9 +182,11 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
     }
 
     private boolean canRun(int address) {
-        return requestedState == null
-                && !annotations.contains(address, Annotations.Kind.BREAKPOINT)
-                && !Thread.currentThread().isInterrupted();
+        return !isCancelled() && !annotations.contains(address, Annotations.Kind.BREAKPOINT);
+    }
+
+    private boolean isCancelled() {
+        return requestedState != null || Thread.currentThread().isInterrupted();
     }
 
     /**
@@ -277,11 +279,15 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
         RunState state = RunState.STATE_STOPPED_BAD_INSTR;
         try {
             notifyListeners(false);
-            do {
+            // A breakpoint of the first instruction is ignored, but a listener could have paused or stopped the CPU
+            boolean canRun = !isCancelled();
+            state = RunState.STATE_RUNNING;
+            while (canRun) {
                 state = RunState.STATE_STOPPED_BAD_INSTR;       // if an error is thrown
                 StepObserver stepObserver = observer.get();
                 state = stepObserver == null ? runInternal() : stepObserved(stepObserver);
-            } while (state == RunState.STATE_RUNNING && canRun(getInstructionLocation()));
+                canRun = state == RunState.STATE_RUNNING && canRun(getInstructionLocation());
+            }
         } catch (Exception e) {
             state = toRunState(e);
         } finally {
@@ -292,9 +298,12 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
 
     @Override
     public final RunState step() {
-        // The visible state does not change, so listeners are not called twice for every instruction
-        if (!begin(RunState.STATE_STOPPED_BREAK)) {
-            return runState;
+        // The visible state does not change, so listeners are not called twice for every instruction. They still have to
+        // return from the previous change, because they could be reading the state of the stopped CPU.
+        synchronized (notificationLock) {
+            if (!begin(RunState.STATE_STOPPED_BREAK)) {
+                return runState;
+            }
         }
         RunState state = RunState.STATE_STOPPED_BAD_INSTR;
         try {

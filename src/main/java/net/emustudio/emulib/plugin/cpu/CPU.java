@@ -61,7 +61,8 @@ public interface CPU extends Plugin {
 
     /**
      * Executes instructions in the calling thread until the CPU stops or is paused, or until the next instruction has a
-     * breakpoint. The first instruction is executed even if it has a breakpoint, so a paused program can go on.
+     * breakpoint. The first instruction is executed even if it has a breakpoint, so a paused program can go on. If the CPU is
+     * paused or stopped before the first instruction, for example by a listener, nothing is executed.
      * <p>
      * Nothing happens if the CPU is not in the state {@link RunState#STATE_STOPPED_BREAK}.
      *
