@@ -4,94 +4,125 @@ package net.emustudio.emulib.ui;
 
 import net.emustudio.emulib.io.FileType;
 
-import net.jcip.annotations.NotThreadSafe;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
 /**
- * Dialogs used by emuStudio and plugins.
+ * Messages and simple questions for the user, shown as dialogs or in the terminal.
  * <p>
- * If GUI is enabled, the dialogs are shown on the screen. Otherwise, they are logged and read* methods return
- * empty values. Each method requires a title; initial values and base directories are nullable.
- * <p>
- * The emuStudio GUI implementation runs dialogs on the Swing event dispatch thread.
- * Calls wait for dismissal, so release any locks that the event dispatch thread may need before calling.
- * <p>
- * Example: {@code dialogs.showError("Cannot open file", "Open file")}
+ * Any thread can call the methods. They wait for the answer, so the caller must not hold a lock which the UI thread might
+ * need. If the UI thread calls them, windows still react to the user while it waits.
+ *
+ * <h2>Automation</h2>
+ * In automation there is no user, see {@link net.emustudio.emulib.application.RunMode#isAutomation()}. Messages are only
+ * logged. Questions are answered at once by {@link Answer#CANCEL} or by an empty value, and a warning is logged. No
+ * method waits or throws an exception because of automation.
  */
-@NotThreadSafe
 public interface Dialogs {
 
-    enum Answer {
-        YES, NO, CANCEL
-    }
-
-    void showError(String message, String title);
-
+    /**
+     * Shows an information.
+     *
+     * @param message message
+     * @param title   title
+     */
     void showInfo(String message, String title);
 
     /**
-     * Asks a yes/no/cancel question.
+     * Shows an error.
+     *
+     * @param message message, which tells what happened and what the user can do
+     * @param title   title
+     */
+    void showError(String message, String title);
+
+    /**
+     * Asks a question with the answers Yes, No and Cancel.
      *
      * @param message question
-     * @param title   dialog title
-     * @return answer
+     * @param title   title
+     * @return answer; {@link Answer#CANCEL} if the user closed the dialog
      */
-    default Answer ask(String message, String title) {
-        return ask(message, title, Answer.YES, Answer.NO, Answer.CANCEL);
-    }
+    Answer ask(String message, String title);
 
     /**
-     * Shows the requested buttons in order and waits for an answer. An empty list uses Yes, No, Cancel.
-     * Dismissing the window or calling without a GUI returns {@link Answer#CANCEL}.
-     */
-    Answer ask(String message, String title, Answer... buttons);
-
-    /**
-     * @param message message
-     * @param title   dialog title
-     * @param initial initial value, or null
-     * @return entered value; empty if cancelled or invalid
+     * Asks for a text.
+     *
+     * @param message what to enter
+     * @param title   title
+     * @param initial text offered at first; can be empty
+     * @return text, which can be empty; no value if the user cancelled the dialog
      */
     Optional<String> readString(String message, String title, String initial);
 
     /**
-     * @param message message
-     * @param title   dialog title
-     * @param initial initial value, or null
-     * @return entered value; empty if cancelled or invalid
-     */
-    Optional<Integer> readInteger(String message, String title, Integer initial);
-
-    /**
-     * @param message message
-     * @param title   dialog title
-     * @param initial initial value, or null
-     * @return entered value; empty if cancelled or invalid
-     */
-    Optional<Double> readDouble(String message, String title, Double initial);
-
-    /**
-     * Shows file chooser.
+     * Asks for a whole number. The user can write it in every format of
+     * {@link net.emustudio.emulib.number.Numbers#parseInt(String)}. The dialog stays open until the number is valid or
+     * the user cancels it.
      *
-     * @param title                  dialog title
-     * @param approveButtonText      approve button text
-     * @param baseDirectory          initial directory, or null for current directory
-     * @param appendMissingExtension whether to append the first extension of selected file type if missing
-     * @param fileTypes              file types to filter
-     * @return selected file; empty if cancelled
+     * @param message what to enter
+     * @param title   title
+     * @param initial number offered at first
+     * @return number; empty if the user cancelled the dialog
      */
-    Optional<Path> chooseFile(String title, String approveButtonText, Path baseDirectory,
-                              boolean appendMissingExtension, List<FileType> fileTypes);
+    Optional<Integer> readInteger(String message, String title, int initial);
 
     /**
-     * Shows directory chooser.
+     * Asks for a number with a decimal point. The dialog stays open until the number is valid or the user cancels it.
      *
-     * @param title             dialog title
-     * @param approveButtonText approve button text
-     * @param baseDirectory     initial directory, or null for current directory
-     * @return selected directory; empty if cancelled
+     * @param message what to enter
+     * @param title   title
+     * @param initial number offered at first
+     * @return number; empty if the user cancelled the dialog
      */
-    Optional<Path> chooseDirectory(String title, String approveButtonText, Path baseDirectory);
+    Optional<Double> readDouble(String message, String title, double initial);
+
+    /**
+     * Asks for an existing file.
+     *
+     * @param title     title
+     * @param directory directory shown at first; null for the last used one
+     * @param types     offered file types; if empty, all files are offered
+     * @return file; empty if the user cancelled the dialog
+     */
+    Optional<Path> openFile(String title, Path directory, List<FileType> types);
+
+    /**
+     * Asks where to save a file. If the user writes a name which does not match the selected type, its first extension is
+     * added. If the file already exists, the user must confirm that it can be overwritten.
+     *
+     * @param title     title
+     * @param directory directory shown at first; null for the last used one
+     * @param types     offered file types; if empty, the name is not changed
+     * @return file, which the plugin can overwrite; empty if the user cancelled the dialog
+     */
+    Optional<Path> saveFile(String title, Path directory, List<FileType> types);
+
+    /**
+     * Asks for an existing directory.
+     *
+     * @param title     title
+     * @param directory directory shown at first; null for the last used one
+     * @return directory; empty if the user cancelled the dialog
+     */
+    Optional<Path> chooseDirectory(String title, Path directory);
+
+    /**
+     * Answer to a question.
+     */
+    enum Answer {
+        /**
+         * The user agrees.
+         */
+        YES,
+        /**
+         * The user disagrees.
+         */
+        NO,
+        /**
+         * The user does not want to continue, or there is no user.
+         */
+        CANCEL
+    }
 }
