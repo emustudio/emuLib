@@ -216,6 +216,10 @@ new value is used at once and it is saved to the same setting.
 executed cycles. Devices which need time get the cycles from `CPUContext.addPassedCyclesListener`, so they keep pace with
 the CPU at any speed.
 
+The clock waits exactly, by `Sleep`: it sleeps while there is enough time and spends the rest by busy waiting. So a running
+CPU fully uses one core of the host. The precision of sleep is measured on each machine when the CPU is created, which takes
+about 0.6 s.
+
 == Recording of instructions
 
 emuStudio can record what a program did. It gives the CPU a `StepObserver`, which is called before and after each

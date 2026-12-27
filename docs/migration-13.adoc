@@ -208,7 +208,7 @@ also in a terminal.
 | `RadixUtils.formatBinaryString(x, length)`, or with grouping | `Numbers.formatBinary(x, bits)`, `formatBinary(x, bits, groupBits)`
 | `RadixUtils.addNumberPattern(…)`, `RadixUtils.NumberPattern`, `convertToRadix`, `convertToNumber` | gone; all of emuStudio uses the same syntax of numbers
 | `runtime.helpers.Bits`, mutable | `number.Bits`, immutable: every method returns a new object
-| `SleepUtils.preciseSleepNanos(…)` | `emulation.Sleep.precise(…)`; a CPU uses `CpuClock` through `AbstractCPU`
+| `SleepUtils.preciseSleepNanos(…)`, `SleepUtils.SLEEP_PRECISION` | `emulation.Sleep.precise(…)`, `Sleep.SLEEP_PRECISION`; a CPU uses `CpuClock` through `AbstractCPU`
 | `IntelHEX.parse(File)` | `IntelHEX.parse(Path)`, throws `IOException`
 | `IntelHEX.generate(String)`, `generate(Writer)` | `generate(Path)`
 | `IntelHEX.add(String)`, `add(Map)` | `add(byte...)`

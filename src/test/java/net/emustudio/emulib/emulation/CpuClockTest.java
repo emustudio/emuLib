@@ -5,6 +5,7 @@ package net.emustudio.emulib.emulation;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -23,6 +24,23 @@ public class CpuClockTest {
         long millis = measureMillis(() -> execute(clock, 20_000));
         assertTrue("Took " + millis + " ms", millis >= 195);
         assertTrue("Took " + millis + " ms", millis < 1000);
+    }
+
+    @Test(timeout = 10000)
+    public void cpuIsNeverAheadOfRealTime() {
+        CpuClock clock = new CpuClock(100);
+        int batches = 400;
+        long[] late = new long[batches];
+        long start = System.nanoTime();
+        clock.start();
+        for (int i = 0; i < batches; i++) {
+            clock.addCycles(25); // 250 us
+            late[i] = System.nanoTime() - start - (i + 1) * 250_000L;
+            assertTrue("Batch " + i + " ended " + -late[i] + " ns early", late[i] >= 0);
+        }
+        Arrays.sort(late);
+        long median = late[batches / 2];
+        assertTrue("Batches usually end " + median + " ns late", median < 250_000);
     }
 
     @Test(timeout = 10000)

@@ -13,9 +13,11 @@ import java.util.concurrent.TimeUnit;
  * <p>
  * The execution thread calls {@link #start()} when a run begins, {@link #addCycles(long)} after every instruction or
  * batch of instructions, and {@link #stop()} when the run ends. If the CPU is ahead of real time, {@code addCycles}
- * waits. The wait can be longer than needed, by about a millisecond; the CPU then runs without waiting until it catches
- * up, so the average frequency is exact. If the host is too slow, or was suspended, the CPU does not catch up a delay
- * longer than {@value #MAX_DELAY_MILLIS} ms.
+ * waits until real time catches up, as precisely as {@link Sleep#precise(long)}. If the CPU is late, it runs without
+ * waiting until it catches up, so the average frequency is exact. If the host is too slow, or was suspended, the CPU does
+ * not catch up a delay longer than {@value #MAX_DELAY_MILLIS} ms.
+ * <p>
+ * Precise waiting is busy waiting, so a run at a limited frequency fully uses one core of the host.
  * <p>
  * Outside of a run, such as when the user executes a single instruction, {@code addCycles} only calls the listeners.
  * <p>
@@ -26,8 +28,6 @@ public final class CpuClock {
     private static final int MAX_DELAY_MILLIS = 100;
 
     private static final long MAX_DELAY = TimeUnit.MILLISECONDS.toNanos(MAX_DELAY_MILLIS);
-    private static final long MIN_WAIT = TimeUnit.MILLISECONDS.toNanos(1);
-    private static final long MAX_SLEEP = TimeUnit.MILLISECONDS.toNanos(5);
     private static final long MEASURED_TIME = TimeUnit.MILLISECONDS.toNanos(250);
 
     // System time is read once per this number of cycles, because reading it after every instruction is slow
@@ -35,6 +35,11 @@ public final class CpuClock {
     private static final long UNLIMITED_CHECK_CYCLES = 10_000;
 
     private static final PassedCyclesListener[] NO_LISTENERS = new PassedCyclesListener[0];
+
+    static {
+        // The precision of sleep must be measured now, not during the first run
+        Sleep.load();
+    }
 
     private volatile double targetKHz;
     private volatile double measuredKHz = Double.NaN;
@@ -186,13 +191,8 @@ public final class CpuClock {
         if (ahead < -MAX_DELAY) {
             restart(currentKHz, now);
         }
-        while (ahead >= MIN_WAIT && running && currentKHz == targetKHz) {
-            try {
-                TimeUnit.NANOSECONDS.sleep(Math.min(ahead, MAX_SLEEP));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return System.nanoTime();
-            }
+        while (ahead > 0 && running && currentKHz == targetKHz && !Thread.currentThread().isInterrupted()) {
+            Sleep.waitPart(ahead);
             now = System.nanoTime();
             ahead = emulatedNanos - (now - startNanos);
         }
