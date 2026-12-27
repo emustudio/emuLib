@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -35,6 +36,16 @@ import java.util.function.Supplier;
  *     default: 2000
  * }</pre>
  * It must then call {@link #addCycles(long)} after every instruction, or after a batch of them, which keeps the speed.
+ *
+ * <h2>Recording</h2>
+ * emuStudio can record executed instructions. Then the CPU executes them only with {@link #stepInternal()}. A CPU has to do
+ * this in that method:
+ * <ul>
+ *   <li>write to memory through the context of the memory, not directly to its array,</li>
+ *   <li>call {@link #reportInput(String, int, Object)} and {@link #reportOutput(String, int, Object)} when an instruction
+ *       reads a device or writes to it,</li>
+ *   <li>call {@link #reportInterrupt(String)} when it accepts an interrupt.</li>
+ * </ul>
  */
 public abstract class AbstractCPU extends AbstractPlugin implements CPU {
     /**
@@ -60,6 +71,11 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
     private RunState notifiedState = runState;
     private boolean internalStateChanged;
     private boolean notifying;
+
+    private final AtomicReference<StepObserver> observer = new AtomicReference<>();
+    // Only the emulation thread uses these two. The observer is set only during an observed step.
+    private StepObserver activeObserver;
+    private long stepCycles;
 
     /**
      * Creates the CPU.
@@ -118,7 +134,8 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
      * } while (state == RunState.STATE_RUNNING && canContinue(pc));
      * return state;
      * }</pre>
-     * The end of this method is not always the end of the run; it can be called again at once.
+     * The end of this method is not always the end of the run; it can be called again at once. It is not called while
+     * emuStudio records instructions.
      *
      * @return {@link RunState#STATE_RUNNING} if the CPU can go on, otherwise the reason why it stopped
      * @throws Exception if an instruction failed, see {@link #stepInternal()}
@@ -157,9 +174,14 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
      * instruction.
      *
      * @param address address of the next instruction
-     * @return false if the CPU was paused or stopped, or if there is a breakpoint at the address
+     * @return false if the CPU was paused or stopped, if there is a breakpoint at the address, or if instructions have to be
+     * executed with {@link #stepInternal()} from now on
      */
     protected final boolean canContinue(int address) {
+        return observer.get() == null && canRun(address);
+    }
+
+    private boolean canRun(int address) {
         return requestedState == null
                 && !annotations.contains(address, Annotations.Kind.BREAKPOINT)
                 && !Thread.currentThread().isInterrupted();
@@ -172,7 +194,48 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
      * @param cycles number of cycles since the last call
      */
     protected final void addCycles(long cycles) {
+        stepCycles += cycles;
         clock.addCycles(cycles);
+    }
+
+    /**
+     * Reports that the current instruction read a value from a device. Nothing happens if emuStudio does not record
+     * instructions. Only {@link #stepInternal()} should call it.
+     *
+     * @param source  what was read, for example {@code port}
+     * @param address where the value was read, for example a port number
+     * @param value   value
+     */
+    protected final void reportInput(String source, int address, Object value) {
+        if (activeObserver != null) {
+            notifyObserver(stepObserver -> stepObserver.input(source, address, value));
+        }
+    }
+
+    /**
+     * Reports that the current instruction wrote a value to a device. Nothing happens if emuStudio does not record
+     * instructions. Only {@link #stepInternal()} should call it.
+     *
+     * @param source  what was written, for example {@code port}
+     * @param address where the value was written, for example a port number
+     * @param value   value
+     */
+    protected final void reportOutput(String source, int address, Object value) {
+        if (activeObserver != null) {
+            notifyObserver(stepObserver -> stepObserver.output(source, address, value));
+        }
+    }
+
+    /**
+     * Reports that the CPU accepted an interrupt. Nothing happens if emuStudio does not record instructions. Only
+     * {@link #stepInternal()} should call it.
+     *
+     * @param description description for users, for example {@code RST 7}
+     */
+    protected final void reportInterrupt(String description) {
+        if (activeObserver != null) {
+            notifyObserver(stepObserver -> stepObserver.interrupt(description));
+        }
     }
 
     /**
@@ -216,8 +279,9 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
             notifyListeners(false);
             do {
                 state = RunState.STATE_STOPPED_BAD_INSTR;       // if an error is thrown
-                state = runInternal();
-            } while (state == RunState.STATE_RUNNING && canContinue(getInstructionLocation()));
+                StepObserver stepObserver = observer.get();
+                state = stepObserver == null ? runInternal() : stepObserved(stepObserver);
+            } while (state == RunState.STATE_RUNNING && canRun(getInstructionLocation()));
         } catch (Exception e) {
             state = toRunState(e);
         } finally {
@@ -234,7 +298,8 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
         }
         RunState state = RunState.STATE_STOPPED_BAD_INSTR;
         try {
-            state = stepInternal();
+            StepObserver stepObserver = observer.get();
+            state = stepObserver == null ? stepInternal() : stepObserved(stepObserver);
         } catch (Exception e) {
             state = toRunState(e);
         } finally {
@@ -327,6 +392,11 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
         clock.setTargetFrequencyKHz(kHz);
     }
 
+    @Override
+    public final void setStepObserver(StepObserver observer) {
+        this.observer.set(observer);
+    }
+
     final RunState getRunState() {
         return runState;
     }
@@ -386,6 +456,39 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
         }
         notifyListeners(true);
         return finalState;
+    }
+
+    private RunState stepObserved(StepObserver stepObserver) {
+        int address = getInstructionLocation();
+        activeObserver = stepObserver;
+        stepCycles = 0;
+        notifyObserver(active -> active.beforeStep(address));
+
+        RunState state = RunState.STATE_STOPPED_BAD_INSTR;
+        try {
+            state = stepInternal();
+        } catch (Exception e) {
+            state = toRunState(e);
+        } finally {
+            RunState finalState = state;
+            notifyObserver(active -> active.afterStep(getInstructionLocation(), stepCycles, finalState));
+            activeObserver = null;
+        }
+        return state;
+    }
+
+    private void notifyObserver(Consumer<StepObserver> notification) {
+        StepObserver stepObserver = activeObserver;
+        if (stepObserver == null) {
+            return;
+        }
+        try {
+            notification.accept(stepObserver);
+        } catch (Throwable e) {
+            activeObserver = null;
+            observer.compareAndSet(stepObserver, null);
+            LOGGER.error("Observer of instructions failed; it will not be called again", e);
+        }
     }
 
     private RunState toRunState(Exception e) {

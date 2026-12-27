@@ -282,6 +282,7 @@ public class AbstractCPUTest {
             }
             return STATE_RUNNING;
         };
+        cpu.setStepObserver(EasyMock.createNiceMock(StepObserver.class));
 
         assertThrows(AssertionError.class, cpu::run);
 

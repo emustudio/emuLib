@@ -12,7 +12,8 @@ import net.emustudio.emulib.plugin.Plugin;
  *
  * <h2>Threads</h2>
  * emuStudio owns the emulation thread. It calls {@link #run()} and {@link #step()} there, and never at the same time.
- * {@link #pause()}, {@link #stop()} and {@link #setTargetFrequencyKHz(double)} can be called from any thread.
+ * {@link #pause()}, {@link #stop()}, {@link #setTargetFrequencyKHz(double)} and {@link #setStepObserver(StepObserver)} can be
+ * called from any thread.
  */
 public interface CPU extends Plugin {
 
@@ -129,4 +130,14 @@ public interface CPU extends Plugin {
      *                                       {@link CPUContext#getTargetFrequencyKHz()}
      */
     void setTargetFrequencyKHz(double kHz);
+
+    /**
+     * Sets the observer of executed instructions, or removes it. It takes effect between two instructions, even if the CPU is
+     * running. There is only one observer. Any thread can call it.
+     * <p>
+     * An observed CPU is slower.
+     *
+     * @param observer observer, or null for none
+     */
+    void setStepObserver(StepObserver observer);
 }
