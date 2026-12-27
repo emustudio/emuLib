@@ -104,10 +104,6 @@ public class AbstractCompilerTest {
             return ByteCode.class;
         }
 
-        @Override
-        public String getName() {
-            return "Test compiler output";
-        }
     };
     private final List<String> events = new ArrayList<>();
 

@@ -9,11 +9,6 @@ import static org.junit.Assert.*;
 
 public class AbstractCPUContextTest {
     private final AbstractCPUContext context = new AbstractCPUContext() {
-        @Override
-        public String getName() {
-            return "Test CPU";
-        }
-
         @Override public boolean isPassedCyclesSupported() { return false; }
     };
 

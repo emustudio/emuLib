@@ -3,139 +3,108 @@
 package net.emustudio.emulib.application.plugins;
 
 import net.emustudio.emulib.plugin.Context;
-import net.emustudio.emulib.plugin.Plugin;
-import net.emustudio.emulib.plugin.compiler.CompilerContext;
-import net.emustudio.emulib.plugin.device.DeviceContext;
-import net.emustudio.emulib.plugin.memory.MemoryContext;
 
-import net.jcip.annotations.NotThreadSafe;
-import java.util.regex.Pattern;
+import java.util.Optional;
 
 /**
- * Context pool manages contexts of all plugins.
- * Serialize pool access with plugin lifecycle operations.
+ * Contexts of the plugins which are connected to the calling plugin. It is the only way plugins get access to each other.
  * <p>
- * A plugin registers its contexts in its constructor and obtains contexts of other (connected) plugins in
- * {@link Plugin#initialize()}.
+ * A plugin registers its contexts in its constructor, and gets contexts of other plugins in
+ * {@link net.emustudio.emulib.plugin.Plugin#initialize()}:
+ * <pre>{@code
+ * MemoryContext<Byte> memory = applicationApi.getContextPool().getOrThrow(MemoryContext.class);
+ * }</pre>
+ *
+ * <h2>Connections</h2>
+ * The user connects plugins in the schema editor. Each connection has an ID at both ends, which is
+ * {@value net.emustudio.emulib.plugin.ContextDescriptor#DEFAULT_ID} unless the user chooses another one. A lookup of a
+ * type and an ID proceeds in this order:
+ * <ol>
+ *     <li>If some connections have the ID at the end of the caller, only these are followed. Each leads to the context
+ *     which the plugin at the other end registered with the type and with the ID at that end.</li>
+ *     <li>Otherwise, contexts registered with the type and the ID are searched in all connected plugins.</li>
+ * </ol>
+ * For example, a CPU with two tapes calls {@code getOrThrow(TapeContext.class, "input")}. The connection has the ID
+ * {@code input} at the CPU and {@code default} at the tape, so the tape does not have to know what it is used for.
+ * <p>
+ * The type must be the one used in the registration, not its super-interface. A plugin which is a member of several
+ * connections, or implements several contexts, is found by the same rules.
+ *
+ * <h2>What is checked</h2>
+ * Registered contexts must agree with {@code provides} in the plugin descriptor. A lookup is not compared with
+ * {@code requires}; the schema editor checks that all required plugins are connected and have the right cell type.
  */
-@NotThreadSafe
 public interface ContextPool {
-    String DEFAULT_PORT = "default";
-
-    /** Validates and returns a context port ID. */
-    static String requirePortId(String portId) {
-        if (portId == null || !Pattern.matches("[a-z][a-z0-9-]{0,31}", portId)) {
-            throw new IllegalArgumentException("Invalid context port ID: " + portId);
-        }
-        return portId;
-    }
 
     /**
-     * Register plugin context.
-     * <p>
-     * Context interface is the "key" under which the context object is registered. Lookup is by exact interface, so
-     * register memory under {@link MemoryContext} for {@link #getMemory}, and devices under {@link DeviceContext}
-     * for lookup by their declared value types.
-     * Registers on {@link #DEFAULT_PORT}.
+     * Registers a context with the ID {@value net.emustudio.emulib.plugin.ContextDescriptor#DEFAULT_ID}.
      *
-     * @param pluginID         owner plugin ID
-     * @param context          the context object
-     * @param contextInterface context interface implemented by the context object
-     * @throws IllegalArgumentException if contextInterface is not an interface or context does not implement it
-     * @throws IllegalStateException if the owner already registered a context on the default port and exact interface
+     * @param type    interface which other plugins use to get the context
+     * @param context context
+     * @param <T>     type of the context
+     * @throws IllegalArgumentException see {@link #register(Class, String, Context)}
+     * @throws IllegalStateException    see {@link #register(Class, String, Context)}
      */
-    default void register(long pluginID, Context context, Class<? extends Context> contextInterface) {
-        register(pluginID, DEFAULT_PORT, context, contextInterface);
-    }
+    <T extends Context> void register(Class<T> type, T context);
 
     /**
-     * Registers a context on an explicit port. The same context may be registered on distinct ports.
+     * Registers a context. A plugin can register the same context with more types and IDs.
      *
-     * @throws IllegalArgumentException if the port ID or context interface is invalid
-     * @throws IllegalStateException if the owner already registered a context on this port and exact interface
+     * @param type    interface which other plugins use to get the context
+     * @param id      ID which distinguishes contexts of the same type
+     * @param context context
+     * @param <T>     type of the context
+     * @throws IllegalArgumentException if the type is not an interface, if the plugin descriptor does not provide a context
+     *                                  of this type and ID, or if the context returns another cell or data type than the
+     *                                  {@code cellType} in the descriptor
+     * @throws IllegalStateException    if it is called after the constructor of the plugin has ended, or if the plugin has
+     *                                  already registered a context with this type and ID
      */
-    void register(long pluginID, String portID, Context context, Class<? extends Context> contextInterface);
+    <T extends Context> void register(Class<T> type, String id, T context);
 
     /**
-     * Unregisters all contexts of the plugin registered under given context interface.
+     * Finds a context with the ID {@value net.emustudio.emulib.plugin.ContextDescriptor#DEFAULT_ID}.
      *
-     * @param pluginID         owner plugin ID
-     * @param contextInterface context interface
-     * @return true if contexts were unregistered, false if there was nothing to unregister
+     * @param type type of the context
+     * @param <T>  type of the context
+     * @return context, or empty if no connected plugin has it
+     * @throws AmbiguousContextException if more contexts match
      */
-    boolean unregister(long pluginID, Class<? extends Context> contextInterface);
+    <T extends Context> Optional<T> get(Class<T> type) throws AmbiguousContextException;
 
     /**
-     * Resolves another plugin's context through the requesting plugin's explicitly selected local port.
+     * Finds a context.
      *
-     * @throws IllegalArgumentException if the port ID or context interface is invalid
-     * @throws ContextNotFoundException if no connected registration matches
-     * @throws AmbiguousContextException if more than one connected registration matches
+     * @param type type of the context
+     * @param id   ID of the context, or the ID which the caller has at its end of the connection
+     * @param <T>  type of the context
+     * @return context, or empty if no connected plugin has it
+     * @throws AmbiguousContextException if more contexts match
      */
-    <T extends Context> T get(long pluginID, Class<T> contextInterface, String localPortID)
-            throws ContextNotFoundException;
+    <T extends Context> Optional<T> get(Class<T> type, String id) throws AmbiguousContextException;
 
     /**
-     * Gets the first accessible default-port context from another plugin through an ordinary connection.
+     * Finds a context with the ID {@value net.emustudio.emulib.plugin.ContextDescriptor#DEFAULT_ID}, without which the
+     * plugin cannot work.
      *
-     * @param <T>              context type
-     * @param pluginID         requesting plugin ID
-     * @param contextInterface context interface
-     * @return plugin context
-     * @throws ContextNotFoundException if the context does not exist or the plugin is not allowed to get it
+     * @param type type of the context
+     * @param <T>  type of the context
+     * @return context
+     * @throws ContextNotFoundException  if no connected plugin has it
+     * @throws AmbiguousContextException if more contexts match
      */
-    <T extends Context> T get(long pluginID, Class<T> contextInterface) throws ContextNotFoundException;
+    <T extends Context> T getOrThrow(Class<T> type) throws ContextNotFoundException, AmbiguousContextException;
 
     /**
-     * Get first accessible memory context with given cell type.
+     * Finds a context without which the plugin cannot work.
      *
-     * @param <C>      memory cell type
-     * @param pluginID requesting plugin ID
-     * @param cellType expected memory cell type
-     * @return memory context
-     * @throws ContextNotFoundException if the memory does not exist, is not accessible or has different cell type
+     * @param type type of the context
+     * @param id   ID of the context, or the ID which the caller has at its end of the connection
+     * @param <T>  type of the context
+     * @return context
+     * @throws ContextNotFoundException  if no connected plugin has it
+     * @throws AmbiguousContextException if more contexts match
      */
-    @SuppressWarnings("unchecked")
-    default <C> MemoryContext<C> getMemory(long pluginID, Class<C> cellType) throws ContextNotFoundException {
-        MemoryContext<?> memory = get(pluginID, MemoryContext.class);
-        if (memory.getCellTypeClass() != cellType) {
-            throw new ContextNotFoundException(
-                    "Unexpected memory cell type. Expected " + cellType + " but was: " + memory.getCellTypeClass());
-        }
-        return (MemoryContext<C>) memory;
-    }
-
-    /**
-     * Gets an accessible compiler context for the given payload type.
-     *
-     * @param <C> payload type
-     * @param pluginID requesting plugin ID
-     * @param payloadClass expected payload class
-     * @return compiler context for the requested payload type
-     * @throws ContextNotFoundException if no accessible compiler context provides this payload type
-     */
-    @SuppressWarnings("unchecked")
-    default <C> CompilerContext<C> getCompiler(long pluginID, Class<C> payloadClass) throws ContextNotFoundException {
-        CompilerContext<?> compiler = get(pluginID, CompilerContext.class);
-        if (compiler.getPayloadClass() != payloadClass) {
-            throw new ContextNotFoundException(
-                    "Unexpected payload type. Expected " + payloadClass + " but was: " + compiler.getPayloadClass());
-        }
-        return (CompilerContext<C>) compiler;
-    }
-
-    /**
-     * Looks up the first accessible device registered under {@link DeviceContext} and checks its declared read and write types.
-     * Use the device-specific interface to look up endpoints with parameterized value types.
-     *
-     * @param pluginID requesting plugin ID
-     * @param readType expected read value class
-     * @param writeType expected write value class
-     * @param <R> read value type
-     * @param <W> write value type
-     * @return the accessible device with the specified value types
-     * @throws ContextNotFoundException if the device is unavailable or either declared value type differs
-     */
-    <R, W> DeviceContext<R, W> getDevice(long pluginID, Class<R> readType, Class<W> writeType)
-            throws ContextNotFoundException;
+    <T extends Context> T getOrThrow(Class<T> type, String id)
+            throws ContextNotFoundException, AmbiguousContextException;
 }

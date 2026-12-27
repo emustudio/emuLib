@@ -5,17 +5,16 @@ package net.emustudio.emulib.application.plugins;
 import net.emustudio.emulib.plugin.PluginInitializationException;
 
 /**
- * Raised when a plugin context is not registered in the context pool.
+ * Thrown if no connected plugin has the requested context.
  */
 public class ContextNotFoundException extends PluginInitializationException {
 
     /**
-     * Constructs a new ContextNotFoundException.
+     * Creates the exception.
      *
-     * @param message the detail message
+     * @param message text for the user
      */
     public ContextNotFoundException(String message) {
         super(message);
     }
-
 }

@@ -11,11 +11,6 @@ public class AbstractCPUStub extends AbstractCPU {
     int location;
     Thread executionThread;
     private final AbstractCPUContext context = new AbstractCPUContext() {
-        @Override
-        public String getName() {
-            return "Test CPU";
-        }
-
         @Override public int getInstructionLocation() { return location; }
         @Override public boolean isPassedCyclesSupported() { return false; }
     };
