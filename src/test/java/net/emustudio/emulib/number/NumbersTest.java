@@ -5,6 +5,8 @@ package net.emustudio.emulib.number;
 import net.emustudio.emulib.number.Numbers.Strategy;
 import org.junit.Test;
 
+import java.util.Arrays;
+
 import static net.emustudio.emulib.number.Numbers.*;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -199,6 +201,14 @@ public class NumbersTest {
     public void testReadIntFromNativeBytes() {
         assertEquals(0xABCD, readInt(new byte[]{(byte) 0xAB, (byte) 0xCD}, Strategy.BIG_ENDIAN));
         assertEquals(0xCDAB, readInt(new byte[]{(byte) 0xAB, (byte) 0xCD}, Strategy.LITTLE_ENDIAN));
+
+        byte[] bytes = {(byte) 0xAB, (byte) 0xCD, (byte) 0xEF, 0x12, 0x34, 0x56};
+        for (int length = 0; length <= bytes.length; length++) {
+            byte[] word = Arrays.copyOf(bytes, length);
+            for (int strategy = 0; strategy < 8; strategy++) {
+                assertEquals(readInt(nativeBytesToBytes(word), strategy), readInt(word, strategy));
+            }
+        }
     }
 
     @Test

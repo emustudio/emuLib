@@ -159,7 +159,7 @@ public final class Numbers {
      * @return 32-bit value
      */
     public static int readInt(byte[] word, int strategy) {
-        return readInt(nativeBytesToBytes(word), strategy);
+        return readBits(word, 0, Math.min(4, word.length) * 8, strategy);
     }
 
     /**
