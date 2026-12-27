@@ -32,8 +32,11 @@ import javax.tools.ToolProvider;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PipedInputStream;
+import java.io.PipedOutputStream;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -63,6 +66,10 @@ public class DocumentationExamplesTest {
     private final ByteArrayOutputStream output = new ByteArrayOutputStream();
     private final Annotations annotations = new InMemoryAnnotations(1);
     private URLClassLoader examples;
+    private InputStream input = InputStream.nullInputStream();
+    private Compiler compiler;
+    private CPU cpu;
+    private Plugin terminal;
 
     @Before
     public void compileExamples() throws IOException {
@@ -101,19 +108,9 @@ public class DocumentationExamplesTest {
 
     @Test
     public void testPluginsWorkTogether() throws Exception {
-        Compiler compiler = create("example.ExampleCompiler", Compiler.class);
-        Plugin memory = create("example.ExampleMemory", Plugin.class);
-        CPU cpu = create("example.ExampleCpu", CPU.class);
-        Plugin terminal = create("example.ExampleTerminal", Plugin.class);
-        for (Plugin plugin : List.of(compiler, memory, cpu, terminal)) {
-            assertTrue(plugin.isAutomationSupported());
-            plugin.initialize();
-        }
-
+        createComputer();
         Path source = temp.newFile("hi.exs").toPath();
-        Files.writeString(source, "01 ; load a, 'H'\n48\n03 ; out a, 0x10\n10\n01\n69\n03\n10\n\n00 ; halt\n");
-        assertTrue(compiler.compile(source, temp.getRoot().toPath().resolve("hi.hex")));
-        loadProgram();
+        load(source, "01 ; load a, 'H'\n48\n03 ; out a, 0x10\n10\n01\n69\n03\n10\n\n00 ; halt\n");
         cpu.reset(0);
 
         assertEquals("load a, 0x48", context(CPUContext.class).getDecoder().decode(0).getText());
@@ -123,6 +120,46 @@ public class DocumentationExamplesTest {
 
         Files.writeString(source, "01\nxyz\n");
         assertFalse(compiler.compile(source, temp.getRoot().toPath().resolve("hi.hex")));
+    }
+
+    @Test(timeout = 20_000)
+    public void testTerminalDoesNotWaitForInput() throws Exception {
+        try (PipedOutputStream keyboard = new PipedOutputStream(); PipedInputStream openInput = new PipedInputStream(keyboard)) {
+            input = openInput;
+            createComputer();
+            load(temp.newFile("echo.exs").toPath(), "02 ; in a, 0x10\n10\n03 ; out a, 0x10\n10\n00 ; halt\n");
+            cpu.reset(0);
+            assertEquals(CPU.RunState.STATE_STOPPED_NORMAL, cpu.run());
+            assertEquals("\0", output.toString());
+
+            keyboard.write("AB".getBytes(StandardCharsets.US_ASCII));
+            keyboard.flush();
+            while (!output.toString().endsWith("B")) {
+                // Input must survive a reset, because emuStudio resets the computer before it runs a program
+                terminal.reset();
+                cpu.reset(0);
+                cpu.run();
+            }
+            assertEquals("AB", output.toString().replace("\0", ""));
+            terminal.destroy();
+        }
+    }
+
+    private void createComputer() throws Exception {
+        compiler = create("example.ExampleCompiler", Compiler.class);
+        Plugin memory = create("example.ExampleMemory", Plugin.class);
+        cpu = create("example.ExampleCpu", CPU.class);
+        terminal = create("example.ExampleTerminal", Plugin.class);
+        for (Plugin plugin : List.of(compiler, memory, cpu, terminal)) {
+            assertTrue(plugin.isAutomationSupported());
+            plugin.initialize();
+        }
+    }
+
+    private void load(Path source, String code) throws IOException {
+        Files.writeString(source, code);
+        assertTrue(compiler.compile(source, temp.getRoot().toPath().resolve("program.hex")));
+        loadProgram();
     }
 
     @SuppressWarnings("unchecked")
@@ -144,7 +181,7 @@ public class DocumentationExamplesTest {
 
     private ApplicationApi applicationApi() {
         Console console = EasyMock.createNiceMock(Console.class);
-        expect(console.in()).andStubReturn(InputStream.nullInputStream());
+        expect(console.in()).andStubAnswer(() -> input);
         expect(console.out()).andStubReturn(output);
         ApplicationApi api = EasyMock.createNiceMock(ApplicationApi.class);
         expect(api.getRunMode()).andStubReturn(RunMode.CLI_AUTO);

@@ -15,6 +15,9 @@ public interface Console {
      * <p>
      * Every plugin gets its own copy of the whole input: its stream begins with the first byte, no matter when the plugin
      * starts reading and what the other plugins have read. All calls by one plugin return the same stream.
+     * <p>
+     * A plugin must not wait for data on the emulation thread, because the CPU could not be paused or stopped. It reads the
+     * stream in its own thread.
      *
      * @return input stream; reading blocks until data are available, and closing it does not close the standard input
      */

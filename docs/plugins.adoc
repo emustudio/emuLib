@@ -484,12 +484,15 @@ import net.emustudio.emulib.ui.TextArea;
 import net.emustudio.emulib.ui.Window;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
-import java.util.Queue;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
 
 public class ExampleTerminal extends AbstractPlugin implements Device {
-    private final Queue<Byte> keys = new ConcurrentLinkedQueue<>();
+    private final BlockingQueue<Byte> keys = new ArrayBlockingQueue<>(1024);
+    private final Thread consoleReader = new Thread(this::readConsole, "terminal-input");
     private final Port port = new Port();
     private final boolean automation;
     private Window window;
@@ -498,6 +501,7 @@ public class ExampleTerminal extends AbstractPlugin implements Device {
     public ExampleTerminal(long pluginId, ApplicationApi applicationApi, PluginSettings settings) {
         super(pluginId, applicationApi, settings);
         this.automation = applicationApi.getRunMode().isAutomation();
+        consoleReader.setDaemon(true);
         applicationApi.getContextPool().register(DeviceContext.class, port);
     }
 
@@ -505,15 +509,21 @@ public class ExampleTerminal extends AbstractPlugin implements Device {
     public void initialize() throws PluginInitializationException {
         ExampleCpuContext cpu = applicationApi.getContextPool().getOrThrow(ExampleCpuContext.class);
         cpu.attachDevice(settings.getInt("port").orElse(16), port);
+        if (automation) {
+            consoleReader.start();
+        }
     }
 
     @Override
     public void reset() {
-        keys.clear();
+        if (!automation) {      // the console can be read only once
+            keys.clear();
+        }
     }
 
     @Override
     public void destroy() {
+        consoleReader.interrupt();
     }
 
     @Override
@@ -538,7 +548,20 @@ public class ExampleTerminal extends AbstractPlugin implements Device {
 
     private void send(String line) {
         for (char c : line.toCharArray()) {
-            keys.add((byte) c);
+            keys.offer((byte) c);
+        }
+    }
+
+    private void readConsole() {
+        try {
+            InputStream input = applicationApi.getConsole().in();
+            for (int key = input.read(); key != -1; key = input.read()) {
+                keys.put((byte) key);
+            }
+        } catch (InterruptedException | InterruptedIOException e) {
+            // the computer is closing
+        } catch (IOException e) {
+            applicationApi.getDialogs().showError("Cannot read the console: " + e.getMessage(), "Terminal");
         }
     }
 
@@ -560,13 +583,6 @@ public class ExampleTerminal extends AbstractPlugin implements Device {
 
         @Override
         public Byte read(int address) {
-            if (automation) {
-                try {
-                    return (byte) applicationApi.getConsole().in().read();
-                } catch (IOException e) {
-                    throw new UncheckedIOException(e);
-                }
-            }
             Byte key = keys.poll();
             return key == null ? 0 : key;
         }
@@ -591,6 +607,8 @@ Notes:
 
 * The window is described once. emuStudio draws it graphically or in a text terminal.
 * Callbacks run on the UI thread, `read` and `write` on the emulation thread. Data between them must be thread-safe.
+* `read` returns 0 if no key is ready. It must not wait for one, because the CPU could not be paused or stopped. So the
+  console is read in a separate thread.
 * A device which cannot be read or written returns `false` in `canRead()` or `canWrite()`. The CPU can ask only once, when
   the device is attached.
 
@@ -747,6 +765,7 @@ Automation runs the computer without any interaction with the user. emuStudio re
 `isAutomationSupported()`. A plugin which supports it:
 
 * reads input from a file or from `Console.in()`, and writes output to a file or to `Console.out()`,
+* does not wait for input on the emulation thread, but reads `Console.in()` in its own thread,
 * does not wait for the user. `Dialogs` do not wait either: messages are logged, and questions are answered with nothing or
   `CANCEL`.
 

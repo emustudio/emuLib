@@ -145,6 +145,7 @@ it uses `getOrThrow`.
 
 * `MachineControl` puts commands of all plugins and of the user into one queue. Its methods return at once and can be
   called from any thread. The emulation thread must not wait for the result.
+* The emulation thread must not wait for input either, because the CPU could not be paused or stopped.
 * `CPU.run()` blocks until the CPU stops. `pause()` and `stop()` only ask it to stop, and return at once.
 * State of a CPU is changed only while the CPU is stopped. `AbstractCPU.whileStopped` does it safely from other threads.
 * Widgets can be updated from any thread, also after every instruction. emuStudio draws at most 60 times a second.
