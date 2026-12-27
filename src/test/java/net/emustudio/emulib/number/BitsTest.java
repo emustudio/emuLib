@@ -64,4 +64,13 @@ public class BitsTest {
         assertEquals(0xFF, bits.reverseBytes().number);
         assertEquals(0xFF, bits.number);
     }
+
+    @Test
+    public void testAllOperationsSupport32Bits() {
+        Bits bits = new Bits(0x80000001, 32);
+        assertEquals(2, bits.shiftLeft().number);
+        assertEquals(0x40000000, bits.shiftRight().number);
+        assertEquals(0x80000001, bits.reverseBits().number);
+        assertEquals(0x7FFFFFFF, bits.absolute().number);
+    }
 }

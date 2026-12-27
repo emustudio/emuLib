@@ -7,13 +7,12 @@ import net.jcip.annotations.Immutable;
 import java.nio.ByteBuffer;
 
 /**
- * Bits utility class. Supports various operations on bits.
- * It supports maximally 32 bits, because it works with an integer.
+ * Immutable sequence of up to 32 bits, such as an instruction operand. Every operation returns a new instance.
  */
 @Immutable
-public class Bits {
+public final class Bits {
     /**
-     * The integer number in little endian.
+     * The bits as an integer.
      */
     public final int number;
     /**
@@ -25,21 +24,20 @@ public class Bits {
     /**
      * Constructs new Bits object.
      *
-     * @param number integer number in little endian
+     * @param number the bits as an integer
      * @param length significant bits count
      */
     public Bits(int number, int length) {
         this.number = number;
         this.length = length;
-        this.mask = (1 << length) - 1;
+        this.mask = length >= 32 ? -1 : (1 << length) - 1;
     }
 
     /**
-     * Converts the bits to byte array in little endian. The size of the array is always 4 bytes.
+     * Converts the bits to 4 bytes, starting with the highest byte of {@link #number}.
      *
-     * @return byte array representing the bits in little endian
+     * @return array of 4 bytes
      */
-    @SuppressWarnings("unused")
     public byte[] toBytes() {
         return ByteBuffer.allocate(4).putInt(number).array();
     }
@@ -58,11 +56,9 @@ public class Bits {
     }
 
     /**
-     * Reverses bits in each byte.
-     * <p>
-     * However, order of bytes is kept.
+     * Reverses the order of all {@link #length} bits.
      *
-     * @return a new {@link Bits} instance with reversed bits within each byte
+     * @return a new {@link Bits} instance with bits reversed
      */
     public Bits reverseBits() {
         return new Bits(Numbers.reverseBits(number, length), length);

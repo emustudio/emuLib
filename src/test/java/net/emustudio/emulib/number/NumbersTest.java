@@ -8,7 +8,7 @@ import org.junit.Test;
 import static net.emustudio.emulib.number.Numbers.*;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.fail;
+import static org.junit.Assert.assertThrows;
 
 public class NumbersTest {
 
@@ -78,6 +78,23 @@ public class NumbersTest {
         assertEquals(0xAB, readBits(new byte[]{(byte) 0xAB}, 0, 8, Strategy.BIG_ENDIAN));
         assertEquals(1, readBits(new byte[]{(byte) 0x80}, 0, 1, Strategy.BIG_ENDIAN));
         assertEquals(0, readBits(new byte[]{(byte) 0x80}, 1, 1, Strategy.BIG_ENDIAN));
+    }
+
+    @Test
+    public void testReadBitsFromFiveBytes() {
+        byte[] bytes = new byte[]{0x10, 0x32, 0x54, 0x76, (byte) 0x98};
+        assertEquals(0x87654321, readBits(bytes, 4, 32, Strategy.LITTLE_ENDIAN));
+        assertEquals(0x03254769, readBits(bytes, 4, 32, Strategy.BIG_ENDIAN));
+        assertEquals(0x03254769 >>> 1, readBits(bytes, 4, 31, Strategy.BIG_ENDIAN));
+    }
+
+    @Test
+    public void testReadZeroBits() {
+        byte[] bytes = new byte[]{(byte) 0xFF, (byte) 0xFF};
+        for (int start = 0; start <= 16; start++) {
+            assertEquals(0, readBits(bytes, start, 0, Strategy.LITTLE_ENDIAN));
+            assertEquals(0, readBits(bytes, start, 0, Strategy.BIG_ENDIAN));
+        }
     }
 
     @Test
@@ -179,66 +196,131 @@ public class NumbersTest {
     }
 
     @Test
-    public void testParseRadix() {
-        assertEquals(32, parseRadix("0x20"));
-        assertEquals(0xAB, parseRadix("0XaB"));
-        assertEquals(32, parseRadix("20h"));
-        assertEquals(0xB, parseRadix("bH"));
-        assertEquals(0x0B1, parseRadix("0b1h"));
-        assertEquals(5, parseRadix("101b"));
-        assertEquals(5, parseRadix("0b101"));
-        assertEquals(0, parseRadix("0b"));
-        assertEquals(15, parseRadix("17o"));
-        assertEquals(15, parseRadix("17Q"));
-        assertEquals(12, parseRadix("12d"));
-        assertEquals(12, parseRadix("012"));
-        assertEquals(0, parseRadix("0"));
+    public void testReadIntFromNativeBytes() {
+        assertEquals(0xABCD, readInt(new byte[]{(byte) 0xAB, (byte) 0xCD}, Strategy.BIG_ENDIAN));
+        assertEquals(0xCDAB, readInt(new byte[]{(byte) 0xAB, (byte) 0xCD}, Strategy.LITTLE_ENDIAN));
     }
 
     @Test
-    public void testParseRadixSign() {
-        assertEquals(-32, parseRadix("-0x20"));
-        assertEquals(32, parseRadix("+20h"));
-        assertEquals(-5, parseRadix("-101b"));
-        assertEquals(-12, parseRadix("-12"));
-        assertEquals(Integer.MIN_VALUE, parseRadix("-0x80000000"));
-        assertEquals(Integer.MAX_VALUE, parseRadix("2147483647"));
+    public void testParseEveryNotation() {
+        assertParsed(32, "0x20");
+        assertParsed(0xAB, "0XaB");
+        assertParsed(0x1F, "1Fh");
+        assertParsed(0xB, "bH");
+        assertParsed(0x0B1, "0b1h");
+        assertParsed(5, "101b");
+        assertParsed(5, "0b101");
+        assertParsed(0, "0b");
+        assertParsed(15, "17o");
+        assertParsed(15, "17Q");
+        assertParsed(12, "12d");
+        assertParsed(12, "12");
+        assertParsed(12, "012");
+        assertParsed(0, "0");
     }
 
     @Test
-    public void testParseRadixInvalid() {
+    public void testParseSign() {
+        assertParsed(-32, "-0x20");
+        assertParsed(32, "+20h");
+        assertParsed(-5, "-101b");
+        assertParsed(-15, "-17q");
+        assertParsed(-12, "-12");
+        assertParsed(0, "-0");
+    }
+
+    private static void assertParsed(int expected, String number) {
+        assertEquals(number, expected, parseInt(number));
+        assertEquals(number, expected, parseLong(number));
+    }
+
+    @Test
+    public void testParseInvalid() {
         String[] invalid = {"", "-", "+", "ppp", "89o", "12b", "0x", "h", "d", "0x10h", "0x-1", "--1", " 1", "1 ",
-                "1F", "2147483648", "0x80000000", "-0x80000001", "0xFFFFFFFFFF", "١٢"};
+                "1F", "0b12", "1.5", "0x1FFFFFFFFFFFFFFFF", "18446744073709551616", "99999999999999999999999", "١٢"};
         for (String number : invalid) {
-            try {
-                parseRadix(number);
-                fail("Expected NumberFormatException for '" + number + "'");
-            } catch (NumberFormatException ignored) {
-            }
+            assertThrows(number, NumberFormatException.class, () -> parseInt(number));
+            assertThrows(number, NumberFormatException.class, () -> parseLong(number));
+        }
+    }
+
+    @Test
+    public void testParseIntRange() {
+        assertEquals(Integer.MIN_VALUE, parseInt("-0x80000000"));
+        assertEquals(Integer.MAX_VALUE, parseInt("2147483647"));
+        for (String number : new String[]{"2147483648", "0x80000000", "-0x80000001", "0xFFFFFFFFFF",
+                "0xFFFFFFFFFFFFFFFF", "18446744073709551615"}) {
+            assertThrows(number, NumberFormatException.class, () -> parseInt(number));
+        }
+    }
+
+    @Test
+    public void testParseLongRange() {
+        assertEquals(Long.MAX_VALUE, parseLong("9223372036854775807"));
+        assertEquals(Long.MIN_VALUE, parseLong("-9223372036854775808"));
+        assertEquals(-1L, parseLong("0xFFFFFFFFFFFFFFFF"));
+        assertEquals(-1L, parseLong("1777777777777777777777o"));
+        assertEquals(Long.MIN_VALUE, parseLong("8000000000000000h"));
+        for (String number : new String[]{"9223372036854775808", "18446744073709551615", "-9223372036854775809",
+                "-0xFFFFFFFFFFFFFFFF", "2777777777777777777777o"}) {
+            assertThrows(number, NumberFormatException.class, () -> parseLong(number));
         }
     }
 
     @Test
     public void testFormatHex() {
-        assertEquals("01", formatHex(1, 2));
-        assertEquals("1F", formatHex(0x1F, 2));
-        assertEquals("0000", formatHex(0, 4));
-        assertEquals("031F", formatHex(0x031F, 4));
-        assertEquals("0E5A231F", formatHex(0x0E5A231F, 8));
-        assertEquals("FE5A231F", formatHex(0xFE5A231F, 8));
-        assertEquals("0", formatHex(0, 0));
-        // never truncated
-        assertEquals("123", formatHex(0x123, 2));
-        assertEquals("FFFFFFFF", formatHex(-1, 2));
+        assertEquals("0x0F", formatHex(0xF, 8));
+        assertEquals("0xFF", formatHex((byte) -1, 8));
+        assertEquals("0x031F", formatHex(0x031F, 16));
+        assertEquals("0xFE5A231F", formatHex(0xFE5A231F, 32));
+        assertEquals("0x0123456789ABCDEF", formatHex(0x0123456789ABCDEFL, 64));
+        assertEquals("0xFFFFFFFFFFFFFFFF", formatHex(-1, 64));
+    }
+
+    @Test
+    public void testFormatHexDigits() {
+        assertEquals("1F", formatHexDigits(0x1F, 8));
+        assertEquals("0000", formatHexDigits(0, 16));
+        assertEquals("0E5A231F", formatHexDigits(0x0E5A231F, 32));
+        assertEquals("000000000000001F", formatHexDigits(0x1F, 64));
+        // widths which are not a multiple of 4; bits over the width are ignored
+        assertEquals("1", formatHexDigits(0xFF, 1));
+        assertEquals("3FF", formatHexDigits(-1, 10));
+        assertEquals("23", formatHexDigits(0x123, 8));
+    }
+
+    @Test
+    public void testFormatHexDigitsOfBytes() {
+        assertEquals("3E 0A FF", formatHexDigits(new byte[]{0x3E, 0x0A, (byte) 0xFF}));
+        assertEquals("00", formatHexDigits(new byte[1]));
+        assertEquals("", formatHexDigits(new byte[0]));
+    }
+
+    @Test
+    public void testFormatUnsigned() {
+        assertEquals("255", formatUnsigned((byte) -1, 8));
+        assertEquals("65535", formatUnsigned(-1, 16));
+        assertEquals("4294967295", formatUnsigned(-1, 32));
+        assertEquals("18446744073709551615", formatUnsigned(-1, 64));
+        assertEquals("0", formatUnsigned(0x100, 8));
+    }
+
+    @Test
+    public void testFormatSigned() {
+        assertEquals("-1", formatSigned(0xFF, 8));
+        assertEquals("127", formatSigned(0x7F, 8));
+        assertEquals("-32768", formatSigned(0x8000, 16));
+        assertEquals("-2147483648", formatSigned(0x80000000L, 32));
+        assertEquals("-9223372036854775808", formatSigned(Long.MIN_VALUE, 64));
     }
 
     @Test
     public void testFormatBinary() {
         assertEquals("00100000", formatBinary(32, 8));
-        assertEquals("00000000", formatBinary(0, 8));
         assertEquals("0000101111", formatBinary(0x2F, 10));
-        assertEquals("101111", formatBinary(0x2F, 0));
-        assertEquals("11111111111111111111111111111111", formatBinary(-1, 8));
+        assertEquals("1000000000000001", formatBinary(0x8001, 16));
+        assertEquals("1".repeat(32), formatBinary(-1, 32));
+        assertEquals("0".repeat(63) + "1", formatBinary(1, 64));
     }
 
     @Test
@@ -248,5 +330,57 @@ public class NumbersTest {
         assertEquals("0 000 101 111", formatBinary(0x2F, 10, 3));
         assertEquals("0000101111", formatBinary(0x2F, 10, 0));
         assertEquals("1", formatBinary(1, 1, 4));
+    }
+
+    @Test
+    public void testFormatChar() {
+        assertEquals("A", formatChar('A'));
+        assertEquals(" ", formatChar(0x20));
+        assertEquals("~", formatChar(0x7E));
+        assertEquals(".", formatChar(0x7F));
+        assertEquals(".", formatChar(0x0A));
+        assertEquals(".", formatChar((byte) 0x80));
+        assertEquals("A", formatChar(0x4241));
+    }
+
+    @Test
+    public void testFormatFloat() {
+        assertEquals("1.5", formatFloat(Float.floatToRawIntBits(1.5f), 32));
+        assertEquals("-0.1", formatFloat(Double.doubleToRawLongBits(-0.1), 64));
+        assertThrows(IllegalArgumentException.class, () -> formatFloat(0, 16));
+    }
+
+    @Test
+    public void testFormatRejectsInvalidWidth() {
+        for (int bits : new int[]{-1, 0, 65}) {
+            assertThrows(IllegalArgumentException.class, () -> formatHex(0, bits));
+            assertThrows(IllegalArgumentException.class, () -> formatUnsigned(0, bits));
+            assertThrows(IllegalArgumentException.class, () -> formatSigned(0, bits));
+            assertThrows(IllegalArgumentException.class, () -> formatBinary(0, bits));
+        }
+    }
+
+    @Test
+    public void testFormattedNumbersParseBack() {
+        for (long value : new long[]{0, 1, 0x1F, Long.MAX_VALUE, Long.MIN_VALUE, -1}) {
+            assertEquals(value, parseLong(formatHex(value, 64)));
+            assertEquals(value, parseLong(formatSigned(value, 64)));
+            assertEquals(value, parseLong(formatBinary(value, 64) + "b"));
+        }
+    }
+
+    @Test
+    public void testFormatOperandAsInDecoderTemplate() {
+        assertEquals("A", formatOperand('c', new Bits(0x41, 8)));
+        assertEquals("A", formatOperand('c', new Bits(0x41424344, 32)));
+        assertEquals("254", formatOperand('d', new Bits(0xFE, 8)));
+        assertEquals("-2", formatOperand('d', new Bits(-2, 32)));
+        assertEquals("1.5", formatOperand('f', new Bits(Integer.reverseBytes(Float.floatToRawIntBits(1.5f)), 32)));
+        assertEquals("NaN", formatOperand('f', new Bits(1, 16)));
+        assertEquals("AB", formatOperand('s', new Bits(0x4142, 16)));
+        assertEquals("fe", formatOperand('x', new Bits(0xFE, 8)));
+        assertEquals("FE", formatOperand('X', new Bits(0xFE, 8)));
+        assertEquals("%", formatOperand('%', new Bits(0xFE, 8)));
+        assertEquals("q", formatOperand('q', new Bits(0xFE, 8)));
     }
 }
