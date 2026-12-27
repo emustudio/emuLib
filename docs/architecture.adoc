@@ -5,7 +5,7 @@
 
 emuLib is the API between the emuStudio application and its plugins, and a library of helpers for both. This document
 describes the rules which the API follows, and what happens at runtime. How to write a plugin is described in
-link:plugins.adoc[How to write a plugin], and the changes from version 12 in link:migration-13.adoc[Migration to emuLib 13].
+link:plugins.adoc[How to write a plugin].
 
 == Rules
 

@@ -10,7 +10,6 @@ plugins. It also has helpers which plugins would otherwise have to write themsel
 
 - [How to write a plugin](docs/plugins.adoc), with a complete compiler, CPU, memory and device
 - [Architecture](docs/architecture.adoc): design rules, lifecycle, threads and other things which happen at runtime
-- [Migration to emuLib 13](docs/migration-13.adoc) from version 12
 - [Developer documentation of emuStudio](https://www.emustudio.net/documentation/developer/introduction/)
 
 ## Usage
