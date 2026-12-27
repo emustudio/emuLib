@@ -4,12 +4,13 @@ package net.emustudio.emulib.plugin.compiler;
 
 import org.junit.Test;
 
+import java.nio.file.Path;
 import java.util.Optional;
 
 import static org.junit.Assert.assertEquals;
 
 public class CompilerMessageTest {
-    private final SourceCodePosition position = SourceCodePosition.of(3, 4, "file.asm");
+    private final SourceCodePosition position = new SourceCodePosition(Path.of("file.asm"), 3, 4);
 
     @Test
     public void testMessageWithPosition() {

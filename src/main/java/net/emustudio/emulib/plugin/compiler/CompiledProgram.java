@@ -2,7 +2,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.compiler;
 
-import net.emustudio.emulib.application.annotations.MemoryAnnotations;
+import net.emustudio.emulib.application.annotations.Annotation;
 import net.emustudio.emulib.plugin.compiler.payload.Artifact;
 
 import net.jcip.annotations.Immutable;
@@ -21,11 +21,11 @@ import java.util.OptionalInt;
 public final class CompiledProgram<Payload> {
     private final Payload payload;
     private final OptionalInt entryPoint;
-    private final List<MemoryAnnotations.Entry> sourceMappings;
+    private final List<Annotation> sourceMappings;
     private final Map<Path, String> sourceTexts;
     private final List<Artifact> artifacts;
 
-    public CompiledProgram(Payload payload, OptionalInt entryPoint, List<MemoryAnnotations.Entry> sourceMappings,
+    public CompiledProgram(Payload payload, OptionalInt entryPoint, List<Annotation> sourceMappings,
                            Map<Path, String> sourceTexts, List<Artifact> artifacts) {
         this.payload = Objects.requireNonNull(payload);
         this.entryPoint = Objects.requireNonNull(entryPoint);
@@ -42,7 +42,7 @@ public final class CompiledProgram<Payload> {
         return entryPoint;
     }
 
-    public List<MemoryAnnotations.Entry> getSourceMappings() {
+    public List<Annotation> getSourceMappings() {
         return sourceMappings;
     }
 

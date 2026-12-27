@@ -9,6 +9,7 @@ import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Recognizer;
 
 import net.jcip.annotations.Immutable;
+import java.nio.file.Path;
 import java.util.Objects;
 
 /**
@@ -28,6 +29,6 @@ public class ParserErrorListener extends BaseErrorListener {
     @Override
     public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol, int line, int charPositionInLine,
                             String msg, RecognitionException e) {
-        throw new CompileException(SourceCodePosition.of(line, charPositionInLine, fileName), msg, e);
+        throw new CompileException(new SourceCodePosition(Path.of(fileName), line, charPositionInLine), msg, e);
     }
 }

@@ -149,7 +149,7 @@ public class AbstractCompilerTest {
 
     @Test
     public void sourceErrorIsThrownAndReportedOnceWithItsPosition() {
-        SourceCodePosition position = SourceCodePosition.of(1, 2, "f.asm");
+        SourceCodePosition position = new SourceCodePosition(Path.of("f.asm"), 1, 2);
         CompileException sourceError = new CompileException(position, "bad");
         compiler.toThrow = sourceError;
 

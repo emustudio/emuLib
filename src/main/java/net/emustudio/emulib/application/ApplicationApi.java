@@ -2,7 +2,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.application;
 
-import net.emustudio.emulib.application.annotations.MemoryAnnotations;
+import net.emustudio.emulib.application.annotations.Annotations;
 import net.emustudio.emulib.application.plugins.ContextPool;
 import net.emustudio.emulib.ui.Dialogs;
 import net.emustudio.emulib.ui.GUI;
@@ -42,9 +42,9 @@ public interface ApplicationApi {
     /**
      * Returns notes attached to memory addresses.
      *
-     * @return annotations
+     * @return annotations. The calling plugin owns those which it adds.
      */
-    MemoryAnnotations getAnnotations();
+    Annotations getAnnotations();
 
     /**
      * Returns the console, which plugins use for input and output in automation.

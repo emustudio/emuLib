@@ -6,6 +6,8 @@ import net.emustudio.emulib.plugin.compiler.CompileException;
 import net.emustudio.emulib.plugin.compiler.SourceCodePosition;
 import org.junit.Test;
 
+import java.nio.file.Path;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.fail;
 
@@ -17,7 +19,7 @@ public class ParserErrorListenerTest {
             new ParserErrorListener("file.asm").syntaxError(null, null, 3, 7, "bad input", null);
             fail("Expected CompileException");
         } catch (CompileException e) {
-            assertEquals(SourceCodePosition.of(3, 7, "file.asm"), e.position);
+            assertEquals(new SourceCodePosition(Path.of("file.asm"), 3, 7), e.position);
             assertEquals("bad input", e.getMessage());
         }
     }
