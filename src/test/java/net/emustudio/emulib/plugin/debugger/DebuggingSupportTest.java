@@ -360,8 +360,7 @@ public class DebuggingSupportTest {
                     if (beforeFails) throw new IllegalStateException("observer failed");
                     return false;
                 }
-                @Override public boolean afterStep(boolean completed, Optional<DecodedInstruction> instruction,
-                                                   OptionalInt nextAddress, Optional<StepView> capture) {
+                @Override public boolean afterStep(Debugging.Step step) {
                     throw new IllegalStateException("observer failed");
                 }
             };
@@ -573,8 +572,7 @@ public class DebuggingSupportTest {
         AutoCloseable[] old = new AutoCloseable[1], handle = new AutoCloseable[1];
         Observer replacement = new Observer();
         Observer first = new Observer() {
-            @Override public boolean afterStep(boolean completed, Optional<DecodedInstruction> instruction,
-                                               OptionalInt nextAddress, Optional<StepView> capture) {
+            @Override public boolean afterStep(Debugging.Step step) {
                 close(old[0]);
                 handle[0] = support.observe(replacement, Debugging.Capture.INSTRUCTION);
                 throw new IllegalStateException("Old observer failed");
@@ -712,12 +710,11 @@ public class DebuggingSupportTest {
         boolean stopBefore, stopAfter;
 
         @Override public boolean beforeStep() { return stopBefore; }
-        @Override public boolean afterStep(boolean completed, Optional<DecodedInstruction> instruction,
-                                           OptionalInt nextAddress, Optional<StepView> capture) {
-            completions.add(completed);
-            instructions.add(instruction);
-            nextAddresses.add(nextAddress);
-            views.add(capture);
+        @Override public boolean afterStep(Debugging.Step step) {
+            completions.add(step.completed());
+            instructions.add(step.instruction());
+            nextAddresses.add(step.nextAddress());
+            views.add(step.capture());
             return stopAfter;
         }
         @Override public void failed(String message) { failures.add(message); }

@@ -120,7 +120,8 @@ public final class DebuggingSupport {
         if (!sameObserver(current, latest)) return false;
         if (latest != current) view = Optional.empty();
         try {
-            return current.observer.afterStep(completed, instructionCaptured ? instruction : Optional.empty(), nextAddress, view);
+            return current.observer.afterStep(new Debugging.Step(
+                    completed, instructionCaptured ? instruction : Optional.empty(), nextAddress, view));
         } catch (RuntimeException failure) {
             failed(current, "After-step observer failed", failure);
             detach(current);
