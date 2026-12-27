@@ -2,13 +2,20 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.debugger;
 
+import net.emustudio.emulib.plugin.memory.MemoryContext;
+
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 
-/** Common syntax only. Plugins resolve all machine names and functions without reading guest state. */
+/**
+ * Parses debugger expressions. Callers resolve names and functions; parsing never reads machine state.
+ * {@link DebuggingSupport} uses it for plugins.
+ */
 public final class ExpressionParser {
     private static final String[][] OPERATORS = {
             {"||"}, {"&&"}, {"|"}, {"^"}, {"&"}, {"==", "!="},
@@ -47,6 +54,12 @@ public final class ExpressionParser {
         return SYNTAX_HELP;
     }
 
+    /**
+     * Parses an expression.
+     *
+     * @param variables resolves a bare name to its value, or throws {@link IllegalArgumentException}
+     * @param functions resolves a function name, or throws {@link IllegalArgumentException}
+     */
     public static Debugging.Expression parse(String source, Function<String, Supplier<Object>> variables,
                                             Function<String, Function<List<Object>, Object>> functions) {
         ExpressionParser parser = new ExpressionParser(source, variables, functions);
@@ -57,22 +70,22 @@ public final class ExpressionParser {
             private boolean seen;
             private Object previous;
             @Override public boolean test() { return truth(expression.get()); }
-            @Override public ValueView display() {
+            @Override public Debugging.Value display() {
                 Object value = Objects.requireNonNull(expression.get(), "Expression value unavailable");
                 String text = String.valueOf(value);
-                List<ValueView.Format> formats = List.of();
+                List<Debugging.Value.Format> formats = List.of();
                 if (value instanceof Number) {
                     long number = ((Number) value).longValue();
-                    formats = List.of(new ValueView.Format("Decimal", Long.toString(number)),
-                            new ValueView.Format("Hexadecimal", "0x" + Long.toHexString(number).toUpperCase()),
-                            new ValueView.Format("Binary", Long.toBinaryString(number)),
-                            new ValueView.Format("ASCII", number >= 32 && number <= 126
+                    formats = List.of(new Debugging.Value.Format("Decimal", Long.toString(number)),
+                            new Debugging.Value.Format("Hexadecimal", "0x" + Long.toHexString(number).toUpperCase()),
+                            new Debugging.Value.Format("Binary", Long.toBinaryString(number)),
+                            new Debugging.Value.Format("ASCII", number >= 32 && number <= 126
                                     ? Character.toString((char) number) : "."));
                 }
                 boolean changed = seen && !Objects.equals(previous, value);
                 previous = value;
                 seen = true;
-                return new ValueView(text, formats, changed);
+                return new Debugging.Value(text, formats, changed);
             }
         };
     }
@@ -176,6 +189,53 @@ public final class ExpressionParser {
             result.append(next);
         }
         throw error("Unterminated string");
+    }
+
+    static String memoryHelp() {
+        return String.join("\n",
+                "mem[address]           Read one byte.",
+                "mem16[address]         Read two bytes, little-endian.",
+                "mem16be[address]       Read two bytes, big-endian.",
+                "mem32[address]         Read four bytes, little-endian.",
+                "mem32be[address]       Read four bytes, big-endian.");
+    }
+
+    /** Returns a byte memory function, or null if the name is not one. Reads use {@link MemoryContext#peek}. */
+    static Function<List<Object>, Object> memoryFunction(String name, String machine, MemoryContext<?> memory,
+                                                         ToIntFunction<List<Object>> location) {
+        String function = name.toLowerCase(Locale.ROOT);
+        int width;
+        switch (function) {
+            case "mem":
+                width = 1;
+                break;
+            case "mem16":
+            case "mem16be":
+                width = 2;
+                break;
+            case "mem32":
+            case "mem32be":
+                width = 4;
+                break;
+            default:
+                return null;
+        }
+        if (memory.getCellTypeClass() != Byte.class) {
+            throw new IllegalArgumentException("Byte memory unavailable for " + machine);
+        }
+        boolean bigEndian = function.endsWith("be");
+        return args -> {
+            int address = location.applyAsInt(args);
+            if (address < 0 || address > memory.getSize() - width) {
+                throw new IllegalArgumentException("Memory address outside byte memory");
+            }
+            long value = 0;
+            for (int index = 0; index < width; index++) {
+                int shift = 8 * (bigEndian ? width - index - 1 : index);
+                value |= ((Byte) memory.peek(address + index) & 0xFFL) << shift;
+            }
+            return value;
+        };
     }
 
     private static Object apply(String operator, Supplier<Object> a, Supplier<Object> b) {
