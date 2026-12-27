@@ -4,36 +4,21 @@ package net.emustudio.emulib.plugin.device;
 
 import net.emustudio.emulib.plugin.Plugin;
 
-import javax.swing.*;
-
 /**
- * Device plugin root interface.
- * <p>
- * Should be implemented by a plugin. There should exist just one implementation.
- * When a device has more physical interfaces which can accept connections, each of them should be implemented by
- * own {@link DeviceContext}.
- *
- * @see DeviceContext
+ * Main interface of a device plugin. It is used by emuStudio only; other plugins see the {@link DeviceContext}.
  */
-@SuppressWarnings("unused")
 public interface Device extends Plugin {
 
     /**
-     * Shows GUI of the device.
-     * Called only if {@link #isGuiSupported()} returns true.
+     * Tells whether the device has a window.
      *
-     * @param parent emuStudio main window
+     * @return true if {@link #showGUI()} can be called; always the same
      */
-    default void showGUI(JFrame parent) {
-    }
+    boolean isGuiSupported();
 
     /**
-     * Returns true if this device has GUI.
-     *
-     * @return true if GUI is supported; false otherwise
+     * Shows the window of the device, made with {@link net.emustudio.emulib.ui.GUI}. If it is already open, it is brought to
+     * the front. emuStudio calls it when the user asks for it, or at the start of automation with a GUI.
      */
-    default boolean isGuiSupported() {
-        return false;
-    }
+    void showGUI();
 }
-

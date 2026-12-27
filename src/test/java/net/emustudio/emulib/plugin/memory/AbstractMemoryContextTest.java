@@ -2,70 +2,77 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.memory;
 
-import org.easymock.EasyMock;
-import org.junit.Before;
 import org.junit.Test;
 
-import static org.easymock.EasyMock.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
 
 public class AbstractMemoryContextTest {
-    private AbstractMemoryContext<?> memory;
+    private final TestMemory memory = new TestMemory();
+    private final List<String> events = new ArrayList<>();
 
-    @Before
-    public void setUp() {
-        memory = new AbstractMemoryContextStub();
+    @Test
+    public void testListenersLearnTheChangedRange() {
+        memory.addMemoryListener((from, to) -> {
+            throw new IllegalStateException("test: a failing listener");
+        });
+        memory.addMemoryListener((from, to) -> events.add(from + "-" + to));
+
+        memory.write(3, (byte) 1);
+        memory.write(4, new Byte[]{2, 3});
+
+        assertEquals(List.of("3-3", "4-5"), events);
+        assertArrayEquals(new Byte[]{1, 2, 3}, memory.read(3, 3));
     }
 
     @Test
-    public void testListenerIsCalledAfterNotifyChange() {
-        int memoryPosition = 199;
-
-        MemoryContext.MemoryListener listener = EasyMock.createNiceMock(MemoryContext.MemoryListener.class);
-        listener.memoryContentChanged(eq(memoryPosition), eq(memoryPosition));
-        expectLastCall().once();
-        replay(listener);
-
-        memory.addMemoryListener(listener);
-        memory.notifyMemoryContentChanged(memoryPosition);
-
-        verify(listener);
-    }
-
-    @Test
-    public void testListenerIsNotCalledAfterItsRemoval() {
-        MemoryContext.MemoryListener listener = EasyMock.createNiceMock(MemoryContext.MemoryListener.class);
-        replay(listener);
-
+    public void testRemovedListenerIsNotCalled() {
+        MemoryListener listener = (from, to) -> events.add(from + "-" + to);
         memory.addMemoryListener(listener);
         memory.removeMemoryListener(listener);
-        memory.notifyMemoryContentChanged(234);
 
-        verify(listener);
+        memory.write(3, (byte) 1);
+
+        assertEquals(List.of(), events);
     }
 
-    @Test
-    public void testNotifyMemChangedDoesNotThrow() {
-        MemoryContext.MemoryListener listener = EasyMock.createNiceMock(MemoryContext.MemoryListener.class);
-        listener.memoryContentChanged(234, 236);
-        expectLastCall().andThrow(new RuntimeException()).once();
-        replay(listener);
+    private static class TestMemory extends AbstractMemoryContext<Byte> {
+        private final Byte[] cells = new Byte[16];
 
-        memory.addMemoryListener(listener);
-        memory.notifyMemoryContentChanged(234, 236);
+        @Override
+        public Byte read(int address) {
+            return cells[address];
+        }
 
-        verify(listener);
-    }
+        @Override
+        public Byte[] read(int address, int count) {
+            return Arrays.copyOfRange(cells, address, address + count);
+        }
 
-    @Test
-    public void testNotifyMemSizeChangedDoesNotThrow() {
-        MemoryContext.MemoryListener listener = EasyMock.createNiceMock(MemoryContext.MemoryListener.class);
-        listener.memorySizeChanged();
-        expectLastCall().andThrow(new RuntimeException()).once();
-        replay(listener);
+        @Override
+        public Byte peek(int address) {
+            return cells[address];
+        }
 
-        memory.addMemoryListener(listener);
-        memory.notifyMemorySizeChanged();
+        @Override
+        public void write(int address, Byte value) {
+            cells[address] = value;
+            notifyMemoryChanged(address, address);
+        }
 
-        verify(listener);
+        @Override
+        public void write(int address, Byte[] values) {
+            System.arraycopy(values, 0, cells, address, values.length);
+            notifyMemoryChanged(address, address + values.length - 1);
+        }
+
+        @Override
+        public Class<Byte> getCellType() {
+            return Byte.class;
+        }
     }
 }

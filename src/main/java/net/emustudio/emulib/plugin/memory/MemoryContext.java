@@ -4,173 +4,84 @@ package net.emustudio.emulib.plugin.memory;
 
 import net.emustudio.emulib.plugin.Context;
 
-import net.jcip.annotations.ThreadSafe;
-
 /**
- * Memory context
+ * Access to the memory for the CPU, devices and program loaders. Addresses are those which the CPU sees.
  * <p>
- * It provides the basic memory functionality, such as reading/writing memory cells. The memory cell can be of any Java
- * type, thus a "byte", as the lowest addressable unit, is not enforced.
+ * A memory with other functions, such as banks, extends this interface.
  * <p>
- * The memory context must be extended in a memory plugin in order to support additional functionality.
+ * Methods which get an address out of the memory throw {@link IndexOutOfBoundsException}. When an instruction does it, the
+ * CPU stops with {@link net.emustudio.emulib.plugin.cpu.CPU.RunState#STATE_STOPPED_ADDR_FALLOUT}.
  *
- * @param <CellType> memory cell type
+ * @param <C> type of a cell, for example {@link Byte}
+ * @see AbstractMemoryContext
  */
-@SuppressWarnings("unused")
-@ThreadSafe
-public interface MemoryContext<CellType> extends Context {
+public interface MemoryContext<C> extends Context {
+
     /**
-     * A listener for receiving memory related events.
-     * <p>
-     * A class interested in processing memory event implements this interface, and the object created with
-     * that class is registered with the memory context (with {@link #addMemoryListener(MemoryListener)} method).
+     * Reads a cell. The read can have side effects, if the real memory has them.
+     *
+     * @param address address
+     * @return value of the cell
+     * @throws IndexOutOfBoundsException if the address is out of the memory
      */
-    interface MemoryListener {
-        /**
-         * Invoked when memory content changed.
-         *
-         * @param fromLocation from location
-         * @param toLocation   to location
-         */
-        void memoryContentChanged(int fromLocation, int toLocation);
-
-        /**
-         * Invoked when memory size changed
-         */
-        void memorySizeChanged();
-    }
+    C read(int address);
 
     /**
-     * Reads one memory cell at given location.
+     * Reads adjacent cells.
      *
-     * @param location memory location of the memory cell
-     * @return cell at given location
+     * @param address address of the first cell
+     * @param count   number of cells
+     * @return new array with exactly {@code count} values
+     * @throws IndexOutOfBoundsException if any of the addresses is out of the memory
      */
-    CellType read(int location);
+    C[] read(int address, int count);
 
     /**
-     * Inspect a CPU-visible cell without guest timing, device effects, or access events.
-     * Pure memory uses its ordinary read; providers with execution side effects must override this operation.
-     * The provider resolves the same address mapping as {@link #read(int)}.
+     * Writes a cell. Nothing happens if the cell is read-only.
      *
-     * @param location CPU-visible cell address
-     * @return currently mapped cell
+     * @param address address
+     * @param value   value
+     * @throws IndexOutOfBoundsException if the address is out of the memory
      */
-    default CellType peek(int location) { return read(location); }
+    void write(int address, C value);
 
     /**
-     * Reads one or more adjacent cells from a memory.
-     * <p>
-     * Implementation of return value is up to plugin programmer (e.g. ordering of cells or atomicity).
-     * If cells in memory are pure bytes, concatenation can be realized as (in small endian):
+     * Writes adjacent cells. Cells which are read-only do not change.
      *
-     * <pre>
-     * {@code
-     * result = (mem[from]&0xFF) | ((mem[from+1]<<8)&0xFF) | ...;
-     * }
-     * </pre>
-     * <p>
-     * and in big endian as:
-     *
-     * <pre>
-     * {@code
-     * result = ((mem[from]<<(count *8 ))&0xFF) | (mem[from+1]<<((count-1)*8)&0xFF) | ...;
-     * }
-     * </pre>
-     * <p>
-     * If memory size is smaller than (location + count), then only available cells are returned - returned
-     * array size can be less than <code>count</code>.
-     *
-     * @param location location of the first cell
-     * @param count    number of cells to read
-     * @return array of cells at given location
-     * @throws RuntimeException if memory size is smaller than (location + count)
+     * @param address address of the first cell
+     * @param values  values
+     * @throws IndexOutOfBoundsException if any of the addresses is out of the memory. No cell is written then.
      */
-    CellType[] read(int location, int count);
+    void write(int address, C[] values);
 
     /**
-     * Write a value to a memory cell at given location.
+     * Reads a cell without any side effect. The debugger and windows use it, because looking at the memory must not change
+     * the machine.
      *
-     * @param location location of the cell
-     * @param value    data to be written
+     * @param address address
+     * @return value of the cell
+     * @throws IndexOutOfBoundsException if the address is out of the memory
      */
-    void write(int location, CellType value);
+    C peek(int address);
 
     /**
-     * Write several cell values at once to a given location.
-     * The ordering of values, as well as atomicity is implementation-specific.
+     * Returns the type of a cell. It is the {@code cellType} in the plugin descriptor.
      *
-     * @param location location of the first cell
-     * @param values   data to be written
-     * @param count    number of values taken from given array
-     * @throws RuntimeException if memory size is less than (location + count) or if (count &gt; values.length) or if (count &lt; 0)
+     * @return class of the values
      */
-    void write(int location, CellType[] values, int count);
+    Class<C> getCellType();
 
     /**
-     * Write several cell values at once to a given location.
-     * The ordering of values, as well as atomicity is implementation-specific.
+     * Adds a listener of changes.
      *
-     * @param location location of the first cell
-     * @param values   data to be written
-     * @throws RuntimeException if memory size is less than (location + count)
-     */
-    default void write(int location, CellType[] values) {
-        write(location, values, values.length);
-    }
-
-    /**
-     * Get memory cell type class.
-     *
-     * @return Java data type of memory cells
-     */
-    Class<CellType> getCellTypeClass();
-
-    /**
-     * Clears the memory content.
-     */
-    void clear();
-
-    /**
-     * Get memory size
-     * <p>
-     * A memory size is basically a number of cells.
-     * <p>
-     * Its interpretation is defined by the implementing memory.
-     *
-     * @return memory size (number of cells)
-     */
-    int getSize();
-
-    /**
-     * Adds a memory listener
-     *
-     * @param listener the memory listener (non-null)
+     * @param listener listener
      */
     void addMemoryListener(MemoryListener listener);
 
     /**
-     * Removes a memory listener
+     * Removes a listener of changes.
      *
-     * @param listener the memory listener to be removed (non-null)
+     * @param listener listener; nothing happens if it is not added
      */
     void removeMemoryListener(MemoryListener listener);
-
-    /**
-     * Enable/disable notifications of memory changes globally.
-     * <p>
-     * Enabled by default. Usually it is disabled by CPU when in a "running" state.
-     *
-     * @param enabled - true if enabled, false if disabled.
-     */
-    void setMemoryNotificationsEnabled(boolean enabled);
-
-    /**
-     * Determine if notifications of memory changes are globally enabled or disabled.
-     *
-     * @return true if notifications are enabled, false if disabled.
-     */
-    boolean areMemoryNotificationsEnabled();
-
 }
-
