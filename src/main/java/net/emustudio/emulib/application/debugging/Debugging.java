@@ -4,6 +4,9 @@ package net.emustudio.emulib.application.debugging;
 
 import net.emustudio.emulib.application.annotations.Annotations;
 
+import java.util.List;
+import java.util.Map;
+
 /**
  * Debugger, watches and the status panel of the CPU, built from expressions.
  * <p>
@@ -12,11 +15,15 @@ import net.emustudio.emulib.application.annotations.Annotations;
  * widgets for it. An example of a CPU:
  * <pre>{@code
  * debugging.register(Symbol.value("hl", "HL register pair", ValueType.number(16), () -> engine.hl()));
- * debugging.addDebugColumn("Opcode", "opcode()");
+ * debugging.addDebugColumn("Length", "dec(len())");
  * debugging.addStatusEntry("Registers", "HL", "hl");
  * debugging.addStatusEntry("Registers", "(HL)", "mem(hl)");
  * debugging.addStatusEntry("Flags", "Zero", "(f >> 6) & 1");
  * }</pre>
+ *
+ * The debugger begins with the {@link #DEFAULT_DEBUG_COLUMNS default columns}. A plugin can add more columns after them, or
+ * {@link #clearDebugColumns() remove} them and add its own, for example only some of the default ones and a column of its
+ * own between them.
  *
  * <h2>Expressions</h2>
  * An expression reads the state of the computer and never changes it. Spaces do not matter.
@@ -90,6 +97,18 @@ import net.emustudio.emulib.application.annotations.Annotations;
 public interface Debugging {
 
     /**
+     * Columns which the debugger has before plugins change them, in this order. Each entry is the title and the expression
+     * of a column: the address, labels, text of the instruction, its bytes, and comments.
+     */
+    List<Map.Entry<String, String>> DEFAULT_DEBUG_COLUMNS = List.of(
+            Map.entry("Address", "hex(addr)"),
+            Map.entry("Label", "label()"),
+            Map.entry("Instruction", "instr()"),
+            Map.entry("Opcode", "opcode()"),
+            Map.entry("Comment", "comment()")
+    );
+
+    /**
      * Adds a value or a function which all expressions can use. Plugins call it only in
      * {@link net.emustudio.emulib.plugin.Plugin#initialize()}.
      *
@@ -100,7 +119,15 @@ public interface Debugging {
     void register(Symbol<?> symbol);
 
     /**
-     * Adds a column to the debugger, after the previously added ones. Plugins call it only in
+     * Removes all columns of the debugger, also the {@link #DEFAULT_DEBUG_COLUMNS default ones}. Plugins call it only in
+     * {@link net.emustudio.emulib.plugin.Plugin#initialize()}, before they add their own columns.
+     *
+     * @throws IllegalStateException if plugins are already initialized
+     */
+    void clearDebugColumns();
+
+    /**
+     * Adds a column to the debugger, after the existing ones. Plugins call it only in
      * {@link net.emustudio.emulib.plugin.Plugin#initialize()}.
      * <p>
      * The expression is compiled after all plugins are initialized, so it can use symbols of every plugin. If it is not

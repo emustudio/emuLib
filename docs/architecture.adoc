@@ -203,6 +203,8 @@ The debugger, watches and the panel of the CPU are described by expressions, e.g
 symbols (values and functions), columns of the debugger and entries of the CPU panel. emuStudio evaluates and draws them, so
 plugins need no widgets for it. The Javadoc of `Debugging` has the grammar and all built-in symbols.
 
+* The debugger has default columns (address, labels, instruction, opcode, comments), which emuLib lists in
+  `Debugging.DEFAULT_DEBUG_COLUMNS`. Plugins add columns after them, or clear them and choose their own.
 * Expressions only read. Suppliers of values are called often and from more threads, so they must be fast and without side
   effects.
 * While the CPU is running, the debugger and watches are disabled. In the CPU panel, only entries made of `state` and `freq`
