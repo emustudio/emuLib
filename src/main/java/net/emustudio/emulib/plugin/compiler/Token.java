@@ -3,118 +3,60 @@
 package net.emustudio.emulib.plugin.compiler;
 
 import net.jcip.annotations.Immutable;
+
 import java.util.Objects;
 
 /**
- * Immutable lexical token.
+ * The smallest part of source code which has a meaning.
  */
 @Immutable
-@SuppressWarnings("unused")
-public class Token {
-
-    /**
-     * Token is a reserved word.
-     */
-    public static final int RESERVED = 0x100;
-
-    /**
-     * Token is a preprocessor keyword.
-     */
-    public static final int PREPROCESSOR = 0x200;
-
-    /**
-     * Token is a CPU register.
-     */
-    public static final int REGISTER = 0x300;
-
-    /**
-     * Token is a separator (e.g. ' ', tab, '\n', ...).
-     */
-    public static final int SEPARATOR = 0x400;
-
-    /**
-     * Token is a operator (e.g. +, -, *, /, ...).
-     */
-    public static final int OPERATOR = 0x500;
-
-    /**
-     * Token is a comment. Most assemblers used semicolon (";") as start of a comment.
-     */
-    public static final int COMMENT = 0x600;
-
-    /**
-     * Token is a literal (e.g. number, string, char, ...).
-     */
-    public static final int LITERAL = 0x700;
-
-    /**
-     * Token is an identifier (e.g. name of variable, name of macro...).
-     */
-    public static final int IDENTIFIER = 0x800;
-
-    /**
-     * Token marks a label or another declaration, such as a constant or macro name.
-     */
-    public static final int LABEL = 0x900;
-
-    /**
-     * Opening and closing tokens of a foldable source block.
-     */
-    public static final int BLOCK_START = 0xA00;
-    public static final int BLOCK_END = 0xB00;
-
-    /**
-     * Token is a whitespace
-     */
-    public static final int WHITESPACE = 0x1000;
-
-    /**
-     * Token is of unknown type.
-     */
-    public static final int ERROR = 1;
-
-    /**
-     * Token represents end-of-file. This token should be the last found token.
-     */
-    public static final int EOF = 0;
-
-    private final int type;
+public final class Token {
+    private final TokenType type;
     private final int offset;
     private final String text;
 
-    public Token(int type, int offset, String text) {
-        this.type = type;
+    /**
+     * Creates a token.
+     *
+     * @param type   type
+     * @param offset index of the first {@code char} in the analyzed text
+     * @param text   text, which is empty at the end of the source code
+     */
+    public Token(TokenType type, int offset, String text) {
+        this.type = Objects.requireNonNull(type);
         this.offset = offset;
         this.text = Objects.requireNonNull(text);
     }
 
     /**
-     * Get token type.
-     * <p>
-     * The token type is one of the constants in this class.
+     * Returns the type.
      *
-     * @return type of the token
+     * @return type
      */
-    public int getType() {
+    public TokenType getType() {
         return type;
     }
 
     /**
-     * Get 0-based starting offset in UTF-16 code units (Java String indices).
+     * Returns the position in the analyzed text.
      *
-     * @return starting offset of the token in the source code
+     * @return index of the first {@code char}
      */
     public int getOffset() {
         return offset;
     }
 
     /**
-     * Get token value.
+     * Returns the text.
      *
-     * @return token value
+     * @return text exactly as it is in the source code
      */
     public String getText() {
         return text;
     }
-}
 
+    @Override
+    public String toString() {
+        return type + "@" + offset + ": " + text;
+    }
+}

@@ -2,64 +2,41 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin.compiler.antlr;
 
+import net.jcip.annotations.NotThreadSafe;
 import org.antlr.v4.runtime.CharStream;
 import org.antlr.v4.runtime.IntStream;
 import org.antlr.v4.runtime.misc.Interval;
 
-import net.jcip.annotations.NotThreadSafe;
+import java.util.Objects;
 
 /**
- * A zero-copy {@link CharStream} backed directly by a {@code char[]} slice.
+ * Input of an ANTLR lexer which reads a part of an array without copying it.
  * <p>
- * Unlike {@link org.antlr.v4.runtime.CharStreams#fromString(String)}, this
- * implementation avoids:
- * <ul>
- *   <li>Allocating an intermediate {@code String}</li>
- *   <li>Allocating a {@code CharBuffer}</li>
- *   <li>Allocating a {@code CodePointBuffer}</li>
- *   <li>Copying character data (3× in the standard path)</li>
- * </ul>
- * <p>
- * This makes it suitable for per-line tokenization in RSyntaxTextArea where
- * {@code getTokenList()} is called for every visible line on every keystroke.
- * <p>
- * <b>Limitation:</b> Assumes all characters are in the BMP (U+0000–U+FFFF),
- * which is true for assembly language source code.
+ * Streams of ANTLR count code points. This one counts {@code char}s, so offsets of tokens are indexes in the array.
  */
 @NotThreadSafe
-public final class CharArrayCharStream implements CharStream {
-    private final char[] data;
-    private final int start;
-    private final int size;
+final class CharArrayCharStream implements CharStream {
+    private final char[] text;
+    private final int offset;
+    private final int length;
     private int index;
 
-    /**
-     * Wrap a slice of a char array as a CharStream with zero copies.
-     *
-     * @param data   the backing array (NOT copied)
-     * @param offset first character index in the array
-     * @param length number of characters to expose
-     */
-    public CharArrayCharStream(char[] data, int offset, int length) {
-        this.data = data;
-        this.start = offset;
-        this.size = length;
-        this.index = 0;
+    CharArrayCharStream(char[] text, int offset, int length) {
+        Objects.checkFromIndexSize(offset, length, text.length);
+        this.text = text;
+        this.offset = offset;
+        this.length = length;
     }
 
     @Override
     public String getText(Interval interval) {
-        int a = interval.a;
-        int b = Math.min(interval.b, size - 1);
-        if (a > b) {
-            return "";
-        }
-        return new String(data, start + a, b - a + 1);
+        int last = Math.min(interval.b, length - 1);
+        return interval.a > last ? "" : new String(text, offset + interval.a, last - interval.a + 1);
     }
 
     @Override
     public void consume() {
-        if (index >= size) {
+        if (index >= length) {
             throw new IllegalStateException("cannot consume EOF");
         }
         index++;
@@ -68,29 +45,19 @@ public final class CharArrayCharStream implements CharStream {
     @Override
     public int LA(int i) {
         if (i == 0) {
-            return 0; // undefined
+            return 0; // undefined by the contract
         }
-        if (i < 0) {
-            i++; // e.g., LA(-1) looks at data[index-1]
-            if (index + i - 1 < 0) {
-                return IntStream.EOF;
-            }
-        }
-        int pos = index + i - 1;
-        if (pos < 0 || pos >= size) {
-            return IntStream.EOF;
-        }
-        return data[start + pos];
+        int position = i > 0 ? index + i - 1 : index + i;
+        return position < 0 || position >= length ? IntStream.EOF : text[offset + position];
     }
 
     @Override
     public int mark() {
-        return -1; // no need for mark/release in per-line scanning
+        return -1; // the whole text is always available
     }
 
     @Override
     public void release(int marker) {
-        // no-op
     }
 
     @Override
@@ -100,12 +67,12 @@ public final class CharArrayCharStream implements CharStream {
 
     @Override
     public void seek(int index) {
-        this.index = index;
+        this.index = Math.min(index, length);
     }
 
     @Override
     public int size() {
-        return size;
+        return length;
     }
 
     @Override
@@ -113,4 +80,3 @@ public final class CharArrayCharStream implements CharStream {
         return IntStream.UNKNOWN_SOURCE_NAME;
     }
 }
-
