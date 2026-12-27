@@ -8,56 +8,45 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Publishes successful builds of one payload type from a connected compiler.
+ * What other plugins see of the compiler. They cannot start a compilation, only the user can.
+ * <p>
+ * Any thread can call all methods.
  *
- * @param <C> payload type
+ * @param <P> type of the payload of a compiled program, for example {@link ByteCode}
+ * @see DefaultCompilerContext
  */
-public interface CompilerContext<C> extends Context {
-    /**
-     * The payload type this context was registered to provide.
-     */
-    Class<C> getPayloadClass();
+public interface CompilerContext<P> extends Context {
 
     /**
      * Returns the last compiled program.
-     * Any unsuccessful compilation clears this.
-     */
-    Optional<CompiledProgram<C>> getCompiledProgram();
-
-    /**
-     * Registers a load target. The host can display the name after “Load to”.
      *
-     * @param name     non-blank target name
-     * @param listener the load target
+     * @return program, or empty if nothing was compiled yet, or if the last compilation failed
      */
-    void addCompiledProgramListener(String name, CompiledProgramListener<C> listener);
-
-    void removeCompiledProgramListener(CompiledProgramListener<C> listener);
+    Optional<CompiledProgram<P>> getCompiledProgram();
 
     /**
-     * Returns a registration-order snapshot of the listeners and their target names.
-     */
-    Map<CompiledProgramListener<C>, String> getCompiledProgramListeners();
-
-    /**
-     * A target that the host can offer after compilation. Plugins register with a connected
-     * compiler context during initialization and remove their listener when destroyed.
+     * Offers the user to load compiled programs into the calling plugin. After a successful compilation, emuStudio shows the
+     * button "Load to" with the label.
+     * <p>
+     * Plugins should call it in {@link net.emustudio.emulib.plugin.Plugin#initialize()}.
      *
-     * @param <C> the compiler's payload type
+     * @param label  name of the target, for example "memory"
+     * @param loader loader. If it is already added, only its label changes.
+     * @throws IllegalArgumentException if the label is blank
      */
-    interface CompiledProgramListener<C> {
+    void addProgramLoader(String label, ProgramLoader<P> loader);
 
-        /**
-         * Called by the host after compilation. Implementations must not change emulator state.
-         */
-        boolean canLoadProgram(CompiledProgram<C> program);
+    /**
+     * Removes a loader.
+     *
+     * @param loader loader; nothing happens if it is not added
+     */
+    void removeProgramLoader(ProgramLoader<P> loader);
 
-        /**
-         * Loads the supplied snapshot on request from the host. The request can outlive
-         * the build that created it.
-         *
-         * @param program the snapshot associated with the selected load action
-         */
-        void loadProgram(CompiledProgram<C> program);
-    }
+    /**
+     * Returns the added loaders. It is for emuStudio, which shows them to the user.
+     *
+     * @return immutable copy of loaders with their labels, in the order in which they were added
+     */
+    Map<ProgramLoader<P>, String> getProgramLoaders();
 }

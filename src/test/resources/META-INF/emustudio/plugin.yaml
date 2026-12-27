@@ -1,4 +1,0 @@
-pluginClass: net.emustudio.emulib.plugin.compiler.AbstractCompilerTest$TestCompiler
-type: compiler
-title: title
-version: "1.0"
