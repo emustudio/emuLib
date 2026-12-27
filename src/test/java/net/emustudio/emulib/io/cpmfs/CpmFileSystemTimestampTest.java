@@ -240,4 +240,24 @@ public class CpmFileSystemTimestampTest {
         fs.writeFile("F2.TXT", "two");
         assertEquals(0x1A, readImageByte(FIRST_SFCB_C1_MINUTE));
     }
+
+    @Test
+    public void testFileInTimestampSlotIsKept() throws IOException {
+        // A disk written without timestamps can have a file in entry 3
+        CpmFormat plain = new CpmFormat("plain", cpmFormat.dpb, 128, 1, Collections.emptyList(),
+                SectorOps.DUMMY, false, DateFormat.NOT_USED);
+        try (DriveIO drive = new DriveIO(imageFile, plain, READ, WRITE)) {
+            CpmFileSystem fs = new CpmFileSystem(drive);
+            for (String name : List.of("A.TXT", "B.TXT", "C.TXT", "D.TXT")) {
+                fs.writeFile(name, name);
+            }
+            fs.removeFile("A.TXT");
+        }
+
+        CpmFileSystem fs = openFs();
+        fs.writeFile("NEW.TXT", "new");
+
+        assertTrue(fs.exists("NEW.TXT"));
+        assertEquals("D.TXT", fs.readFile("D.TXT"));
+    }
 }

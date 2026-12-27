@@ -120,7 +120,8 @@ public final class FileLoader {
      *     <li>BIN: one unaddressed block with the whole file</li>
      *     <li>HEX: one addressed block per contiguous address range</li>
      *     <li>TAP: one block (ID 0x10) per tape block</li>
-     *     <li>TZX: one block per TZX block, in playback order</li>
+     *     <li>TZX: one block per TZX block, in playback order. A call inside a called sequence, and a loop which
+     *     starts again before its end, are errors: such a tape would never end.</li>
      * </ul>
      *
      * @param path     file to load
@@ -155,7 +156,10 @@ public final class FileLoader {
                 case 0x24: // loop start
                     int count = body.getShort() & 0xFFFF;
                     if (count == 0) throw new IOException("TZX loop count must be positive");
-                    loops.push(new int[]{index + 1, count});
+                    for (int[] loop : loops) {
+                        if (loop[0] == next) throw new IOException("TZX loop starts again before its end");
+                    }
+                    loops.push(new int[]{next, count});
                     break;
                 case 0x25: // loop end
                     if (loops.isEmpty()) throw new IOException("TZX loop end without loop start");
@@ -163,6 +167,7 @@ public final class FileLoader {
                     else loops.pop();
                     break;
                 case 0x26: // call sequence
+                    if (!calls.isEmpty()) throw new IOException("TZX call inside a called sequence");
                     int[] targets = new int[body.getShort() & 0xFFFF];
                     for (int i = 0; i < targets.length; i++) {
                         targets[i] = requireTarget(index + body.getShort(), blocks.size());

@@ -77,6 +77,23 @@ public class IntelHEXTest {
     }
 
     @Test
+    public void addressAbove16BitsIsRejectedAndKeepsTheFile() throws IOException {
+        hex.setNextAddress(0xFFFF);
+        hex.add((byte) 1, (byte) 2);
+        Path file = tmp.newFile().toPath();
+        Files.writeString(file, "old");
+        assertThrows(IOException.class, () -> hex.generate(file));
+        assertEquals("old", Files.readString(file));
+    }
+
+    @Test
+    public void lastAddressIsGenerated() throws IOException {
+        hex.setNextAddress(0xFFFF);
+        hex.add((byte) 1);
+        assertEquals(List.of(":01FFFF000100", ":00000001FF"), generate());
+    }
+
+    @Test
     public void validFileRoundTrips() throws Exception {
         List<String> expected = Files.readAllLines(resource("valid.hex")).stream()
                 .map(String::trim).filter(line -> !line.startsWith(";")).collect(Collectors.toList());
@@ -116,7 +133,8 @@ public class IntelHEXTest {
 
     @Test
     public void malformedRecordReportsItsLineNumber() throws IOException {
-        for (String record : List.of(":", ":01", ":02001000AA", ":01001000GG00", "01001000AA00", ":01001002AA00")) {
+        for (String record : List.of(":", ":01", ":02001000AA", ":01001000GG00", "01001000AA00", ":01001002AA00",
+                ":0100+100AA00", ":01001000-100", ":+1001000AA00")) {
             Path file = tmp.newFile().toPath();
             Files.writeString(file, "; comment\n\n" + record);
             IOException error = assertThrows(IOException.class, () -> IntelHEX.parse(file));

@@ -346,4 +346,117 @@ public class CpmFileSystemTest {
 
         assertArrayEquals(before, Files.readAllBytes(imageFile));
     }
+
+    @Test
+    public void testNameWithForeignCharactersIsRejected() throws IOException {
+        CpmFileSystem fs = openFs();
+        for (String name : List.of("ŽLTÝ.TXT", "A\tB.TXT", "A\u007F.TXT", "A.T\u00A0T")) {
+            assertThrows(name, IllegalArgumentException.class, () -> fs.writeFileBytes(name, new byte[1]));
+        }
+        assertEquals(0, fs.listExistingFiles().count());
+    }
+
+    @Test
+    public void testNamesWithSameDirectoryEntryAreDuplicates() throws IOException {
+        CpmFileSystem fs = openFs();
+        fs.writeFile("FILE", "a");
+        fs.writeFile("B.COM", "b");
+
+        assertThrows(IOException.class, () -> fs.writeFile("FILE.", "c"));
+        assertThrows(IOException.class, () -> fs.writeFile("B .COM", "c"));
+        assertThrows(IOException.class, () -> fs.writeUserZeroFile("file.", new byte[1]));
+        assertThrows(IOException.class, () -> fs.writeUserZeroFile("B  .COM", new byte[1]));
+
+        assertEquals(2, fs.listExistingFiles().count());
+        fs.writeFile("C.", "c");
+        assertTrue(fs.exists("C"));
+    }
+
+    @Test
+    public void testFileIsFoundByTheNameItWasWrittenWith() throws IOException {
+        CpmFileSystem fs = openFs();
+        for (String name : List.of("README.", "B  .COM", "low.txt")) {
+            fs.writeFile(name, name);
+            assertTrue(name, fs.exists(name));
+            assertEquals(name, fs.readFile(name));
+            assertEquals(name, new String(fs.readFileBytes(0, name)));
+            fs.removeFile(name);
+            assertFalse(name, fs.exists(name));
+
+            fs.writeFile(name, name);
+            fs.removeFile(0, name);
+            assertEquals(0, fs.listExistingFiles().count());
+        }
+        assertFalse(fs.exists("a name which is too long"));
+        fs.removeFile("a name which is too long");
+    }
+
+    @Test
+    public void testUnusualNameOnDiskIsFoundExactly() throws IOException {
+        openFs().writeFile("NAME", "plain");
+        openFs().writeFile("NAMEX", "dot");
+        byte[] image = Files.readAllBytes(imageFile);
+        image[DIRECTORY_OFFSET + 32 + 5] = '.';
+        Files.write(imageFile, image);
+
+        CpmFileSystem fs = openFs();
+        assertEquals("plain", fs.readFile("name"));
+        assertEquals("dot", fs.readFile("name."));
+        fs.removeFile("name.");
+        assertEquals("plain", fs.readFile("name"));
+    }
+
+    @Test
+    public void testPasswordsDoNotReserveBlocks() throws IOException {
+        openFs().writeFile("SECRET.TXT", "secret");
+        byte[] image = Files.readAllBytes(imageFile);
+        new CpmPlusDiscLabel("LABEL", (byte) CpmPlusDiscLabel.MODE_LABEL_EXISTS, (byte) 0, new byte[8],
+                DateStamp.EMPTY, DateStamp.EMPTY).toEntry().get(image, DIRECTORY_OFFSET + 32, 32);
+        System.arraycopy(image, DIRECTORY_OFFSET, image, DIRECTORY_OFFSET + 64, 32);
+        image[DIRECTORY_OFFSET + 64] = 0x10;
+        int nextBlock = image[DIRECTORY_OFFSET + 16] + 1;
+        image[DIRECTORY_OFFSET + 64 + 16] = (byte) nextBlock;
+        Files.write(imageFile, image);
+
+        openFs().writeFile("NEW.TXT", "new");
+
+        assertEquals(nextBlock, Files.readAllBytes(imageFile)[DIRECTORY_OFFSET + 96 + 16]);
+    }
+
+    @Test
+    public void testBlocksOfHighUserAreasAreNotOverwritten() throws IOException {
+        openFs().writeFile("P2DOS.TXT", "user 20");
+        byte[] image = Files.readAllBytes(imageFile);
+        image[DIRECTORY_OFFSET] = 20;
+        Files.write(imageFile, image);
+        int block = image[DIRECTORY_OFFSET + 16];
+
+        openFs().writeFile("NEW.TXT", "new");
+
+        image = Files.readAllBytes(imageFile);
+        assertNotEquals(block, image[DIRECTORY_OFFSET + 32 + 16]);
+        int blockOffset = DIRECTORY_OFFSET + block * cpmFormat.blockSize;
+        assertEquals("user 20", new String(image, blockOffset, 7));
+    }
+
+    @Test
+    public void testRemoveFromUserAreaRemovesPasswordOnlyOnLabeledDisk() throws IOException {
+        for (boolean labeled : new boolean[]{false, true}) {
+            openFs().writeFile("SECRET.TXT", "user 0");
+            byte[] image = Files.readAllBytes(imageFile);
+            System.arraycopy(image, DIRECTORY_OFFSET, image, DIRECTORY_OFFSET + 32, 32);
+            image[DIRECTORY_OFFSET + 32] = 0x10;
+            if (labeled) {
+                new CpmPlusDiscLabel("LABEL", (byte) CpmPlusDiscLabel.MODE_LABEL_EXISTS, (byte) 0, new byte[8],
+                        DateStamp.EMPTY, DateStamp.EMPTY).toEntry().get(image, DIRECTORY_OFFSET + 64, 32);
+            }
+            Files.write(imageFile, image);
+
+            openFs().removeFile(0, "SECRET.TXT");
+
+            image = Files.readAllBytes(imageFile);
+            assertEquals((byte) 0xE5, image[DIRECTORY_OFFSET]);
+            assertEquals(labeled ? (byte) 0xE5 : 0x10, image[DIRECTORY_OFFSET + 32]);
+        }
+    }
 }

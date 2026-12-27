@@ -119,7 +119,10 @@ public class FileLoaderTest {
                 tzx(new Tape().b(0x23).w(0)), // jump to itself
                 tzx(new Tape().b(0x23).w(5)), // jump outside the tape
                 tzx(new Tape().b(0x25)), // loop end without start
-                tzx(new Tape().b(0x24).w(0).b(0x25))); // zero loop count
+                tzx(new Tape().b(0x24).w(0).b(0x25)), // zero loop count
+                tzx(new Tape().b(0x24).w(2).b(0x23).w(-1)), // jump back to the start of the active loop
+                tzx(new Tape().b(0x26).w(1, 0)), // call of itself
+                tzx(new Tape().b(0x26).w(1, 1).b(0x26).w(1, 1).b(0x27))); // nested call
         for (byte[] content : tzxFiles) {
             Path path = file("bad" + tmp.getRoot().list().length + ".tzx", content);
             assertThrows(IOException.class, () -> load(path, TZX));

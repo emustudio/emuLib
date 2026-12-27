@@ -63,6 +63,7 @@ public class CpmFileSystem {
     public final static int STATUS_UNUSED = 0xE5;
     // Highest user area in CP/M 2.2 and CP/M 3
     private final static int MAX_USER_NUMBER = 0x0F;
+    private final static int PASSWORD_STATUS = 0x10; // status of a CP/M 3 password entry without the user number
     // A logical extent always covers 16 KiB, whatever the block size
     private static final int RECORDS_PER_LOGICAL_EXTENT = 16 * 1024 / RECORD_SIZE;
 
@@ -134,8 +135,8 @@ public class CpmFileSystem {
      * @return {@code true} if the file exists
      */
     public boolean exists(String fileName) {
-        return listExistingFiles()
-                .anyMatch(file -> file.getFileName().toUpperCase(Locale.ENGLISH).equals(fileName.toUpperCase(Locale.ENGLISH)));
+        String name = findName(fileName, status -> status <= MAX_USER_NUMBER);
+        return listExistingFiles().anyMatch(file -> file.getFileName().equalsIgnoreCase(name));
     }
 
     /**
@@ -163,8 +164,9 @@ public class CpmFileSystem {
      * @throws IllegalArgumentException if the file does not exist, or if it exists in more than one user area
      */
     public byte[] readFileBytes(String fileName) throws IOException {
+        String name = findName(fileName, status -> status <= MAX_USER_NUMBER);
         List<String> users = listValidFiles()
-                .filter(file -> file.getFileName().equalsIgnoreCase(fileName))
+                .filter(file -> file.getFileName().equalsIgnoreCase(name))
                 .map(file -> file.status & 0xFF)
                 .distinct()
                 .sorted()
@@ -204,8 +206,9 @@ public class CpmFileSystem {
      * returned as well.
      */
     private byte[] readFileBytes(String fileName, IntPredicate matchesUser) throws IOException {
+        String name = findName(fileName, status -> status <= MAX_USER_NUMBER && matchesUser.test(status));
         List<CpmFile> entries = listValidFiles()
-                .filter(file -> matchesUser.test(file.status & 0xFF) && file.getFileName().equalsIgnoreCase(fileName))
+                .filter(file -> matchesUser.test(file.status & 0xFF) && file.getFileName().equalsIgnoreCase(name))
                 .sorted(Comparator.comparingInt(f -> f.extentNumber))
                 .collect(Collectors.toList());
 
@@ -300,7 +303,8 @@ public class CpmFileSystem {
      * @see #writeUserZeroFile(String, byte[])
      */
     public void writeFileBytes(String fileName, byte[] content) throws IOException {
-        writeFileBytes(fileName, content, exists(fileName));
+        String storedName = toStoredName(fileName);
+        writeFileBytes(storedName, content, exists(storedName));
     }
 
     /**
@@ -313,7 +317,33 @@ public class CpmFileSystem {
      * @throws IllegalArgumentException if the name is not valid, see {@link CpmFile#checkFileName(String)}
      */
     public void writeUserZeroFile(String fileName, byte[] content) throws IOException {
-        writeFileBytes(fileName, content, fileExists(0, fileName));
+        String storedName = toStoredName(fileName);
+        writeFileBytes(storedName, content, fileExists(0, storedName));
+    }
+
+    // Different names can have the same directory entry, for example "FILE", "file" and "FILE."
+    private String toStoredName(String fileName) {
+        return new CpmFile((byte) 0, fileName, 0, 0, cpmFormat.dpb.exm, (byte) 0, (byte) 0, List.of()).getFileName();
+    }
+
+    // Returns the name as it is on the disk. The disk can have names which cannot be written, such as "FILE.", and they
+    // have precedence. Other names are looked up under the name which writing would give them.
+    private String findName(String fileName, IntPredicate matchesStatus) {
+        boolean onDisk = directoryEntries()
+                .filter(entry -> matchesStatus.test(CpmEntry.getStatus(entry) & 0xFF))
+                .anyMatch(entry -> CpmFile.fromEntry(entry, cpmFormat.dpb.exm).getFileName().equalsIgnoreCase(fileName));
+        if (onDisk) {
+            return fileName;
+        }
+        try {
+            return toStoredName(fileName);
+        } catch (IllegalArgumentException e) {
+            return fileName;
+        }
+    }
+
+    private boolean hasLabel() {
+        return directoryEntries().anyMatch(entry -> (CpmEntry.getStatus(entry) & 0xFF) == STATUS_LABEL);
     }
 
     /**
@@ -345,7 +375,8 @@ public class CpmFileSystem {
     }
 
     private boolean fileExists(int user, String fileName) {
-        return listValidFiles().anyMatch(file -> (file.status & 0xFF) == user && file.getFileName().equalsIgnoreCase(fileName));
+        String name = findName(fileName, status -> status == user);
+        return listValidFiles().anyMatch(file -> (file.status & 0xFF) == user && file.getFileName().equalsIgnoreCase(name));
     }
 
     /**
@@ -354,7 +385,6 @@ public class CpmFileSystem {
      * new blocks, so they stay free.
      */
     private void writeFileBytes(String fileName, byte[] content, boolean exists) throws IOException {
-        CpmFile.checkFileName(fileName);
         if (exists) {
             throw new IOException("File cpm://" + fileName + " already exists. Overwrites are not supported");
         }
@@ -486,7 +516,8 @@ public class CpmFileSystem {
      * {@link DateFormat#NATIVE2}.
      * <p>
      * The stamps live in the SFCB (CP/M 3 calls it the stamp file control block), entry 3 of the same record, which
-     * holds the stamps of entries 0–2. If the record has no SFCB yet, an empty one is created. The creation and
+     * holds the stamps of entries 0–2. If entry 3 is unused, an empty SFCB is created there. If it is used by
+     * something else, such as a file on a disk without timestamps, the new entry gets no stamps. The creation and
      * modification stamps of the slot are set to now; the access stamp is left empty, since the file has not been
      * read. {@link DateFormat#NATIVE} keeps only the day of the creation stamp.
      * <p>
@@ -519,6 +550,9 @@ public class CpmFileSystem {
             CpmNativeDate existing = CpmNativeDate.fromEntry(ByteBuffer.wrap(sfcbBytes), cpmFormat.dateFormat);
             stamps = existing.datestamps;
             passwordModes = getPasswordModes(existing);
+        } else if (sfcbStatus != STATUS_UNUSED) {
+            directorySector.position(0);
+            return;
         } else {
             DateStamp[] empty = {DateStamp.EMPTY, DateStamp.EMPTY, DateStamp.EMPTY};
             stamps = new DateStamp[][]{
@@ -565,11 +599,14 @@ public class CpmFileSystem {
      * @see <a href="https://www.seasip.info/Cpm/format31.html">CP/M 3.1 disc formats, "Directory entries" (seasip.info)</a>
      */
     public void removeFile(String fileName) {
-        removeFile(fileName, status -> status < STATUS_LABEL);
+        removeFile(findName(fileName, status -> status < STATUS_LABEL), status -> status < STATUS_LABEL);
     }
 
     /**
      * Removes a file from one user area.
+     * <p>
+     * If the disk has a CP/M 3 disc label, the password entry of the file is removed too. Without a label, there are
+     * no passwords, and an entry with the status 16 + user belongs to another user area of P2DOS.
      *
      * @param user     user area, 0–15
      * @param fileName file name; case is ignored
@@ -578,7 +615,9 @@ public class CpmFileSystem {
      */
     public void removeFile(int user, String fileName) throws IOException {
         if (!fileExists(user, fileName)) throw new IOException("File no longer exists in user area " + user);
-        removeFile(fileName, status -> status == user);
+        boolean hasPasswords = hasLabel();
+        removeFile(findName(fileName, status -> status == user),
+                status -> status == user || (hasPasswords && status == PASSWORD_STATUS + user));
     }
 
     private void removeFile(String fileName, IntPredicate matchesStatus) {
@@ -821,9 +860,16 @@ public class CpmFileSystem {
      * <p>
      * CP/M has no free-block map on disk; the BDOS builds its allocation vector from the directory when a drive is
      * logged in. This method does the same. Blocks up to the last directory block are never returned.
+     * <p>
+     * Entries with status {@code 10h}–{@code 1Fh} are files in the user areas 16–31 of P2DOS, so they count as well. If the
+     * disk has a CP/M 3 disc label, they are password entries, which have no blocks.
      */
     private Stream<Integer> findFreeBlocks() {
-        Set<Integer> reservedBlocks = listValidFiles().flatMapToInt(this::allocationBlocks)
+        int firstOtherStatus = hasLabel() ? PASSWORD_STATUS : STATUS_LABEL;
+        Set<Integer> reservedBlocks = directoryEntries()
+                .filter(entry -> (CpmEntry.getStatus(entry) & 0xFF) < firstOtherStatus)
+                .map(entry -> CpmFile.fromEntry(entry, cpmFormat.dpb.exm))
+                .flatMapToInt(this::allocationBlocks)
                 .boxed().collect(Collectors.toSet());
 
         // first data block is located after directory blocks
