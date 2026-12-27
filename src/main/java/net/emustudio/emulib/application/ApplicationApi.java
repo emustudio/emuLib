@@ -3,6 +3,7 @@
 package net.emustudio.emulib.application;
 
 import net.emustudio.emulib.application.annotations.Annotations;
+import net.emustudio.emulib.application.debugging.Debugging;
 import net.emustudio.emulib.application.plugins.ContextPool;
 import net.emustudio.emulib.ui.Dialogs;
 import net.emustudio.emulib.ui.GUI;
@@ -53,6 +54,13 @@ public interface ApplicationApi {
      * @throws IllegalStateException if emuStudio is not in automation, see {@link RunMode#isAutomation()}
      */
     Console getConsole();
+
+    /**
+     * Returns named values and expressions for the debugger and the status panel of the CPU.
+     *
+     * @return debugging
+     */
+    Debugging getDebugging();
 
     /**
      * Returns the factory of plugin windows.
