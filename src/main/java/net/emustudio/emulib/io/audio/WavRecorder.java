@@ -31,10 +31,13 @@ public final class WavRecorder implements AudioSink {
     private static final int HEADER_SIZE = 44;
     private static final int BUFFER_SIZE = 64 * 1024;
     private static final long MAX_DATA_SIZE = 0xFFFFFFFFL - HEADER_SIZE; // sizes in the header have 32 bits
+    private static final int MAX_FRAME_SIZE = 0xFFFF;
+    private static final long MAX_BYTE_RATE = 0xFFFFFFFFL;
 
     private final Path file;
     private final int sampleRate;
     private final int channels;
+    private final int frameSize;
     private final OutputStream output;
     @GuardedBy("this")
     private long dataSize;
@@ -49,15 +52,18 @@ public final class WavRecorder implements AudioSink {
      * @param sampleRate frames per second
      * @param channels   number of interleaved channels
      * @throws IOException              if the file cannot be created
-     * @throws IllegalArgumentException if the sample rate is not positive, or the number of channels is not 1 to 65535
+     * @throws IllegalArgumentException if the sample rate is not positive, the number of channels is not 1 to 32767, or
+     *                                  the bytes per second do not fit in the 32-bit field of the header
      */
     public WavRecorder(Path file, int sampleRate, int channels) throws IOException {
-        if (sampleRate <= 0 || channels <= 0 || channels > 0xFFFF) {
+        long frameSize = (long) channels * Short.BYTES;
+        if (sampleRate <= 0 || channels <= 0 || frameSize > MAX_FRAME_SIZE || sampleRate * frameSize > MAX_BYTE_RATE) {
             throw new IllegalArgumentException("Invalid audio format: " + sampleRate + " Hz, " + channels + " channels");
         }
         this.file = Objects.requireNonNull(file);
         this.sampleRate = sampleRate;
         this.channels = channels;
+        this.frameSize = (int) frameSize;
         this.output = new BufferedOutputStream(Files.newOutputStream(file), BUFFER_SIZE);
         try {
             output.write(header(0));
@@ -74,7 +80,7 @@ public final class WavRecorder implements AudioSink {
      */
     @Override
     public synchronized void accept(byte[] pcmSamples, int length) {
-        if (length < 0 || length > pcmSamples.length || length % (channels * Short.BYTES) != 0) {
+        if (length < 0 || length > pcmSamples.length || length % frameSize != 0) {
             throw new IllegalArgumentException("Audio batch must contain complete PCM frames");
         }
         if (closed || failure != null) {
@@ -131,7 +137,7 @@ public final class WavRecorder implements AudioSink {
     @GuardedBy("this")
     private long writtenDataSize(long fileSize) {
         long size = Math.max(0, Math.min(dataSize, fileSize - HEADER_SIZE));
-        return size - size % (channels * Short.BYTES);
+        return size - size % frameSize;
     }
 
     private synchronized void recordFailure(IOException e) {
@@ -141,7 +147,6 @@ public final class WavRecorder implements AudioSink {
     }
 
     private byte[] header(long dataSize) {
-        int frameSize = channels * Short.BYTES;
         return ByteBuffer.allocate(HEADER_SIZE).order(ByteOrder.LITTLE_ENDIAN)
                 .put("RIFF".getBytes(StandardCharsets.US_ASCII))
                 .putInt((int) (dataSize + HEADER_SIZE - 8))
@@ -150,7 +155,7 @@ public final class WavRecorder implements AudioSink {
                 .putShort((short) 1)     // PCM
                 .putShort((short) channels)
                 .putInt(sampleRate)
-                .putInt(sampleRate * frameSize)
+                .putInt((int) ((long) sampleRate * frameSize))
                 .putShort((short) frameSize)
                 .putShort((short) Short.SIZE)
                 .put("data".getBytes(StandardCharsets.US_ASCII))

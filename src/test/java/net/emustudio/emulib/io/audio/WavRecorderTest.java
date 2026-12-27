@@ -79,6 +79,9 @@ public class WavRecorderTest {
         Path file = folder.getRoot().toPath().resolve("invalid.wav");
         assertThrows(IllegalArgumentException.class, () -> new WavRecorder(file, 0, 1));
         assertThrows(IllegalArgumentException.class, () -> new WavRecorder(file, 8000, 0));
+        assertThrows(IllegalArgumentException.class, () -> new WavRecorder(file, 8000, 32768));
+        assertThrows(IllegalArgumentException.class, () -> new WavRecorder(file, 1 << 30, 2));
+        assertFalse(java.nio.file.Files.exists(file));
         assertThrows(IOException.class, () -> new WavRecorder(folder.getRoot().toPath(), 8000, 1));
         try (WavRecorder recorder = new WavRecorder(file, 8000, 2)) {
             assertThrows(IllegalArgumentException.class, () -> recorder.accept(new byte[8], 6));
