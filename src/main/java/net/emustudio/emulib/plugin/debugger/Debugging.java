@@ -5,15 +5,19 @@ package net.emustudio.emulib.plugin.debugger;
 import net.emustudio.emulib.plugin.cpu.DecodedInstruction;
 
 import javax.annotation.concurrent.Immutable;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 
 /**
  * Debugger hooks of a CPU. A CPU plugin supports debugging when its plugin class implements this interface.
  * <p>
  * The plugin defines its own expression names and functions. emuStudio uses them for breakpoint conditions and
- * watches, and attaches an {@link Observer} to follow execution.
+ * watches, and attaches an {@link Observer} to follow execution. {@link DebuggingSupport} implements this interface
+ * for most CPUs.
  */
 public interface Debugging {
 
@@ -52,7 +56,32 @@ public interface Debugging {
         boolean test();
 
         /** Evaluates the expression and formats the value for display. */
-        ValueView display();
+        Value display();
+    }
+
+    /** Formatted expression value. Alternative formats are plain text. */
+    @Immutable
+    final class Value {
+        public final String text;
+        public final List<Format> formats;
+        /** True if the value differs from the previous {@link Expression#display()} of the same expression. */
+        public final boolean changed;
+
+        public Value(String text, List<Format> formats, boolean changed) {
+            this.text = text;
+            this.formats = List.copyOf(formats);
+            this.changed = changed;
+        }
+
+        @Immutable
+        public static final class Format {
+            public final String label, text;
+
+            public Format(String label, String text) {
+                this.label = label;
+                this.text = text;
+            }
+        }
     }
 
     /** Result of one execution attempt. The CPU leaves a value empty instead of guessing it. */
@@ -105,11 +134,70 @@ public interface Debugging {
          * The block is not an ordered trace. Facts already reported to this observer may be left out, so accumulate
          * them. Every block includes its last instruction and the transition to the next PC.
          */
-        default void afterBlock(ExecutedBlock block) {
+        default void afterBlock(Block block) {
             throw new UnsupportedOperationException("Instruction batching is not supported");
         }
 
         /** Reports a debugging failure, for example a failed snapshot. The CPU keeps running. */
         default void failed(String message) { }
+    }
+
+    /**
+     * Instructions and transitions executed in a block. It reports only what actually ran; nothing is inferred.
+     * Every transition starts at an instruction of the block, and the block includes the transition from its last
+     * instruction to the next PC.
+     */
+    @Immutable
+    final class Block {
+        private final List<DecodedInstruction> instructions;
+        private final List<Transition> transitions;
+        private final int lastAddress;
+        private final int nextAddress;
+
+        public Block(List<DecodedInstruction> instructions, List<Transition> transitions, int lastAddress, int nextAddress) {
+            this.instructions = List.copyOf(instructions);
+            this.transitions = List.copyOf(transitions);
+            if (this.instructions.isEmpty()) throw new IllegalArgumentException("Executed block must contain instructions");
+            Set<Integer> addresses = new HashSet<>();
+            this.instructions.forEach(instruction -> addresses.add(instruction.address()));
+            if (!addresses.contains(lastAddress))
+                throw new IllegalArgumentException("Last executed address must be present in the block");
+            if (this.transitions.stream().anyMatch(transition -> !addresses.contains(transition.from)))
+                throw new IllegalArgumentException("Transition sources must be present in the block");
+            if (this.transitions.stream().noneMatch(transition -> transition.from == lastAddress && transition.to == nextAddress))
+                throw new IllegalArgumentException("Executed block must include its final transition");
+            this.lastAddress = lastAddress;
+            this.nextAddress = nextAddress;
+        }
+
+        public List<DecodedInstruction> instructions() { return instructions; }
+        public List<Transition> transitions() { return transitions; }
+        /** Address of the instruction that ran last, whatever the order of {@link #instructions()}. */
+        public int lastAddress() { return lastAddress; }
+        /** PC after the block. */
+        public int nextAddress() { return nextAddress; }
+
+        /** An observed jump or fall-through from one address to another. */
+        @Immutable
+        public static final class Transition {
+            private final int from;
+            private final int to;
+
+            public Transition(int from, int to) {
+                this.from = from;
+                this.to = to;
+            }
+
+            public int from() { return from; }
+            public int to() { return to; }
+
+            @Override public boolean equals(Object value) {
+                if (!(value instanceof Transition)) return false;
+                Transition other = (Transition) value;
+                return from == other.from && to == other.to;
+            }
+
+            @Override public int hashCode() { return 31 * from + to; }
+        }
     }
 }
