@@ -14,7 +14,6 @@ import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -244,6 +243,7 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
      * Changes the state of the CPU, for example a register, while the CPU is not running. The CPU cannot start until the
      * change is finished. Then it calls {@link CPUListener#internalStateChanged()}.
      * <p>
+     * The change waits until listeners of the previous change return, so that they do not read a partly changed state.
      * Reading of the state does not need it.
      *
      * @param change change of the state
@@ -253,13 +253,15 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
      */
     protected final <T> T whileStopped(Supplier<T> change) {
         T result;
-        synchronized (stateLock) {
-            if (executing) {
-                throw new IllegalStateException("The CPU is running");
+        synchronized (notificationLock) {
+            synchronized (stateLock) {
+                if (executing) {
+                    throw new IllegalStateException("The CPU is running");
+                }
+                result = change.get();
             }
-            result = change.get();
+            notifyListeners(true);
         }
-        notifyListeners(true);
         return result;
     }
 

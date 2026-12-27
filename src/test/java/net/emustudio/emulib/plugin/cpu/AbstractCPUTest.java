@@ -27,6 +27,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -285,6 +286,36 @@ public class AbstractCPUTest {
             assertTrue(cpu.executed > 0);
             context.removeCPUListener(listener);
         }
+    }
+
+    @Test(timeout = 10_000)
+    public void testChangeWaitsForListenersOfPreviousChange() throws Exception {
+        CountDownLatch called = new CountDownLatch(1);
+        CountDownLatch released = new CountDownLatch(1);
+        List<Integer> seen = new CopyOnWriteArrayList<>();
+        context.addCPUListener(new CPUListener() {
+            @Override
+            public void internalStateChanged() {
+                called.countDown();
+                Unchecked.run(released::await);
+                seen.add(context.getInstructionLocation());
+            }
+        });
+        Thread user = new Thread(() -> cpu.setInstructionLocation(3));
+        user.start();
+        called.await();
+
+        FutureTask<Void> change = new FutureTask<>(() -> cpu.setInstructionLocation(5), null);
+        new Thread(change).start();
+        try {
+            assertThrows(TimeoutException.class, () -> change.get(100, TimeUnit.MILLISECONDS));
+            assertEquals(3, context.getInstructionLocation());
+        } finally {
+            released.countDown();
+        }
+        change.get();
+        user.join();
+        assertEquals(List.of(3, 5), seen);
     }
 
     @Test
