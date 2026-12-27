@@ -3,8 +3,10 @@
 package net.emustudio.emulib.plugin.compiler;
 
 import net.emustudio.emulib.application.ApplicationApi;
-import net.emustudio.emulib.io.FileType;
+import net.emustudio.emulib.application.InMemoryPluginSettings;
 import net.emustudio.emulib.application.PluginSettings;
+import net.emustudio.emulib.io.FileType;
+import net.emustudio.emulib.plugin.PluginDescriptor;
 import net.emustudio.emulib.plugin.compiler.payload.ByteCode;
 import net.emustudio.emulib.plugin.compiler.payload.Artifact;
 import org.junit.Before;
@@ -78,7 +80,7 @@ public class AbstractCompilerTest {
 
     @Rule public TemporaryFolder temp = new TemporaryFolder();
 
-    private final TestCompiler compiler = new TestCompiler(0, ApplicationApi.UNAVAILABLE, PluginSettings.UNAVAILABLE);
+    private final TestCompiler compiler = new TestCompiler(0, ApplicationApi.UNAVAILABLE, new InMemoryPluginSettings(PluginDescriptor.forClass(TestCompiler.class)));
     private final AbstractCompilerContext<ByteCode> context = new AbstractCompilerContext<>() {
         @Override
         public Class<ByteCode> getPayloadClass() {
@@ -225,7 +227,7 @@ public class AbstractCompilerTest {
 
     @Test
     public void testRemovedListenerIsNotNotified() {
-        TestCompiler other = new TestCompiler(0, ApplicationApi.UNAVAILABLE, PluginSettings.UNAVAILABLE);
+        TestCompiler other = new TestCompiler(0, ApplicationApi.UNAVAILABLE, new InMemoryPluginSettings(PluginDescriptor.forClass(TestCompiler.class)));
         CompilerListener listener = m -> events.add("message");
         other.addCompilerListener(listener);
         other.removeCompilerListener(listener);
