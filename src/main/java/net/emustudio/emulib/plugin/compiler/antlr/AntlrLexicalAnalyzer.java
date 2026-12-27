@@ -7,7 +7,7 @@ import net.emustudio.emulib.plugin.compiler.Token;
 import org.antlr.v4.runtime.CommonTokenFactory;
 import org.antlr.v4.runtime.Lexer;
 
-import javax.annotation.concurrent.NotThreadSafe;
+import net.jcip.annotations.NotThreadSafe;
 import java.util.Objects;
 
 /**

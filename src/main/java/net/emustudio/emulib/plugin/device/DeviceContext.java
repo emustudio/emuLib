@@ -4,7 +4,7 @@ package net.emustudio.emulib.plugin.device;
 
 import net.emustudio.emulib.plugin.Context;
 
-import javax.annotation.concurrent.ThreadSafe;
+import net.jcip.annotations.ThreadSafe;
 
 /**
  * Addressed data exchange with a device. Each context defines its address space and the values it

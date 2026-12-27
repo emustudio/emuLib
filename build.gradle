@@ -12,9 +12,9 @@ plugins {
   id "org.asciidoctor.jvm.convert" version "4.0.4"
 }
 
-java {
-  sourceCompatibility = JavaVersion.VERSION_11
-  targetCompatibility = JavaVersion.VERSION_11
+tasks.withType(JavaCompile).configureEach {
+  options.release = 11
+  options.encoding = 'UTF-8'
 }
 
 group 'net.emustudio'
@@ -25,6 +25,7 @@ base {
 }
 
 ext.versions = [
+        antlr: '4.13.2',
         slf4j: '2.0.17'
 ]
 
@@ -39,9 +40,11 @@ dependencies {
   }
 
   compileOnlyWithTests("org.slf4j:slf4j-api:${versions.slf4j}")
-  // provided by compiler plugins that use the plugins.compiler.antlr helpers
-  compileOnlyWithTests('org.antlr:antlr4-runtime:4.13.2')
+  // provided by compiler plugins that use the plugin.compiler.antlr helpers
+  compileOnlyWithTests("org.antlr:antlr4-runtime:${versions.antlr}")
+  compileOnlyWithTests('net.jcip:jcip-annotations:1.0')
 
+  implementation 'org.snakeyaml:snakeyaml-engine:3.2'
   implementation 'com.electronwill.night-config:toml:3.8.3'
   implementation 'org.jcodec:jcodec:0.2.3'
   implementation 'org.jcodec:jcodec-javase:0.2.3'

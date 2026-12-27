@@ -4,7 +4,7 @@ package net.emustudio.emulib.plugin.cpu;
 
 import net.emustudio.emulib.plugin.Context;
 
-import javax.annotation.concurrent.ThreadSafe;
+import net.jcip.annotations.ThreadSafe;
 
 /**
  * CPU context can be used by plugins which are connected to CPU.

@@ -2,9 +2,9 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.ui.components;
 
-import net.emustudio.emulib.application.ui.GUI;
+import net.emustudio.emulib.ui.GUI;
 
-import javax.annotation.concurrent.NotThreadSafe;
+import net.jcip.annotations.NotThreadSafe;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;

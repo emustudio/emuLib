@@ -34,7 +34,7 @@ import java.util.concurrent.CompletableFuture;
  * 3. <code>settings</code> plugin's settings. A plugin can use it for reading/writing its custom settings. Updated settings
  * are saved immediately in the configuration file, in the same thread.
  * <p>
- * NOTE: Plugins should register the contexts they provide into the {@link net.emustudio.emulib.application.ContextPool},
+ * NOTE: Plugins should register the contexts they provide into the {@link net.emustudio.emulib.application.plugins.ContextPool},
  * which can be obtained from {@link ApplicationApi} API.
  * <p>
  * Plugins must not try to obtain contexts from the context pool from plugin constructor. The reason is that the order

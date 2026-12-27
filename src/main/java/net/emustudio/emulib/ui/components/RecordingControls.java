@@ -2,13 +2,13 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.ui.components;
 
-import net.emustudio.emulib.application.ui.Dialogs;
+import net.emustudio.emulib.ui.Dialogs;
 import net.emustudio.emulib.io.FileType;
 import net.emustudio.emulib.io.recording.RecordingSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.annotation.concurrent.NotThreadSafe;
+import net.jcip.annotations.NotThreadSafe;
 import javax.swing.AbstractButton;
 import javax.swing.Icon;
 import javax.swing.SwingUtilities;

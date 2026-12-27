@@ -4,7 +4,7 @@ package net.emustudio.emulib.application;
 
 import net.emustudio.emulib.plugin.cpu.CPU;
 
-import javax.annotation.concurrent.ThreadSafe;
+import net.jcip.annotations.ThreadSafe;
 import java.util.concurrent.CompletableFuture;
 
 /**

@@ -1,8 +1,8 @@
 /* SPDX-FileCopyrightText: 2006-2026 Peter Jakubčo
    SPDX-License-Identifier: GPL-3.0-or-later */
-package net.emustudio.emulib.application.ui;
+package net.emustudio.emulib.ui;
 
-import javax.annotation.concurrent.NotThreadSafe;
+import net.jcip.annotations.NotThreadSafe;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ContainerEvent;

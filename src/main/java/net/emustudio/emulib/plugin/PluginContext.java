@@ -3,7 +3,7 @@
 package net.emustudio.emulib.plugin;
 
 import com.electronwill.nightconfig.core.UnmodifiableConfig;
-import net.emustudio.emulib.application.ContextPool;
+import net.emustudio.emulib.application.plugins.ContextPool;
 
 import java.util.List;
 import java.util.Optional;

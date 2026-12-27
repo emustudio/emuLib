@@ -2,7 +2,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.io.recording;
 
-import javax.annotation.concurrent.ThreadSafe;
+import net.jcip.annotations.ThreadSafe;
 import org.jcodec.api.awt.AWTSequenceEncoder;
 import org.jcodec.common.AudioFormat;
 import org.jcodec.common.DemuxerTrackMeta;

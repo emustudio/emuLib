@@ -4,7 +4,7 @@ package net.emustudio.emulib.plugin.memory;
 
 import net.emustudio.emulib.plugin.Context;
 
-import javax.annotation.concurrent.ThreadSafe;
+import net.jcip.annotations.ThreadSafe;
 
 /**
  * Memory context

@@ -7,6 +7,8 @@ import net.emustudio.emulib.io.cpmfs.Position;
 import java.nio.ByteBuffer;
 import java.util.Locale;
 
+import static net.emustudio.emulib.io.cpmfs.CpmFormat.RECORD_SIZE;
+
 /**
  * Converts between CP/M records and the raw sectors stored in a disk image.
  * <p>
@@ -77,6 +79,15 @@ public interface SectorOps {
                 throw new IllegalArgumentException("Unknown sector operations '" + name + "'; expected dummy, "
                         + "altair-floppy-mits, altair-floppy-deramp or altair-minidisk-deramp");
         }
+    }
+
+    /**
+     * Returns the size of the smallest raw sector which can hold a record in this layout.
+     *
+     * @return size in bytes; by default the size of a record
+     */
+    default int minimumSectorSize() {
+        return RECORD_SIZE;
     }
 
     /**

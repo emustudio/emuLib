@@ -3,7 +3,7 @@
 package net.emustudio.emulib.plugin.cpu;
 
 import net.emustudio.emulib.application.ApplicationApi;
-import net.emustudio.emulib.application.settings.PluginSettings;
+import net.emustudio.emulib.application.PluginSettings;
 import javax.swing.JPanel;
 
 public class AbstractCPUStub extends AbstractCPU {

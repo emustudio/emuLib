@@ -72,6 +72,11 @@ public class AltairMinidiskDeramp implements SectorOps {
     private static final int DATA_RECORD_OFFSET = 7;
 
     @Override
+    public int minimumSectorSize() {
+        return SECTOR_SIZE;
+    }
+
+    @Override
     public ByteBuffer toSector(ByteBuffer record, Position position) {
         return toSector(record, position, position.sector);
     }

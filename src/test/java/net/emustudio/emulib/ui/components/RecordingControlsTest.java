@@ -2,7 +2,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.ui.components;
 
-import net.emustudio.emulib.application.ui.Dialogs;
+import net.emustudio.emulib.ui.Dialogs;
 import net.emustudio.emulib.io.FileType;
 import net.emustudio.emulib.io.recording.RecordingSession;
 import org.junit.Rule;

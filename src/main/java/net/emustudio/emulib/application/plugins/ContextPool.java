@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2006-2026 Peter Jakubčo
    SPDX-License-Identifier: GPL-3.0-or-later */
-package net.emustudio.emulib.application;
+package net.emustudio.emulib.application.plugins;
 
 import net.emustudio.emulib.plugin.Context;
 import net.emustudio.emulib.plugin.Plugin;
@@ -8,7 +8,7 @@ import net.emustudio.emulib.plugin.compiler.CompilerContext;
 import net.emustudio.emulib.plugin.device.DeviceContext;
 import net.emustudio.emulib.plugin.memory.MemoryContext;
 
-import javax.annotation.concurrent.NotThreadSafe;
+import net.jcip.annotations.NotThreadSafe;
 import java.util.regex.Pattern;
 
 /**

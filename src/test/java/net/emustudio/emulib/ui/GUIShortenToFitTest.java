@@ -2,7 +2,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.ui;
 
-import net.emustudio.emulib.application.ui.GUI;
+import net.emustudio.emulib.ui.GUI;
 
 import org.junit.Before;
 import org.junit.Test;

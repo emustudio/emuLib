@@ -4,7 +4,7 @@ package net.emustudio.emulib.io.cpmfs;
 
 import net.emustudio.emulib.io.cpmfs.entry.*;
 
-import javax.annotation.concurrent.NotThreadSafe;
+import net.jcip.annotations.NotThreadSafe;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;

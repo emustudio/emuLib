@@ -5,7 +5,7 @@ package net.emustudio.emulib.plugin.compiler;
 import net.emustudio.emulib.plugin.AbstractPlugin;
 import net.emustudio.emulib.plugin.PluginDescriptor;
 import net.emustudio.emulib.application.ApplicationApi;
-import net.emustudio.emulib.application.settings.PluginSettings;
+import net.emustudio.emulib.application.PluginSettings;
 
 import java.io.IOException;
 import java.nio.file.Files;

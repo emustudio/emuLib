@@ -4,7 +4,7 @@ package net.emustudio.emulib.plugin.compiler.payload;
 
 import net.emustudio.emulib.io.FileType;
 
-import javax.annotation.concurrent.Immutable;
+import net.jcip.annotations.Immutable;
 import java.nio.file.Path;
 import java.util.Objects;
 

@@ -4,7 +4,7 @@ package net.emustudio.emulib.plugin.cpu;
 
 import net.emustudio.emulib.plugin.AbstractPlugin;
 import net.emustudio.emulib.application.ApplicationApi;
-import net.emustudio.emulib.application.settings.PluginSettings;
+import net.emustudio.emulib.application.PluginSettings;
 
 import java.util.Objects;
 import java.util.concurrent.Callable;

@@ -1,8 +1,8 @@
 /* SPDX-FileCopyrightText: 2006-2026 Peter Jakubčo
    SPDX-License-Identifier: GPL-3.0-or-later */
-package net.emustudio.emulib;
+package net.emustudio.emulib.number;
 
-import javax.annotation.concurrent.ThreadSafe;
+import net.jcip.annotations.ThreadSafe;
 
 /**
  * Parsing, formatting, bit, byte-order and BCD operations on numbers and memory cells.

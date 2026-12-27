@@ -2,11 +2,12 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.application;
 
-import net.emustudio.emulib.application.ui.Dialogs;
 import net.emustudio.emulib.application.annotations.MemoryAnnotations;
-import net.emustudio.emulib.application.ui.GUI;
+import net.emustudio.emulib.application.plugins.ContextPool;
+import net.emustudio.emulib.ui.Dialogs;
+import net.emustudio.emulib.ui.GUI;
 
-import javax.annotation.concurrent.ThreadSafe;
+import net.jcip.annotations.ThreadSafe;
 
 /**
  * emuStudio application API.

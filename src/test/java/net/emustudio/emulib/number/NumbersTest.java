@@ -1,11 +1,11 @@
 /* SPDX-FileCopyrightText: 2006-2026 Peter Jakubčo
    SPDX-License-Identifier: GPL-3.0-or-later */
-package net.emustudio.emulib;
+package net.emustudio.emulib.number;
 
-import net.emustudio.emulib.Numbers.Strategy;
+import net.emustudio.emulib.number.Numbers.Strategy;
 import org.junit.Test;
 
-import static net.emustudio.emulib.Numbers.*;
+import static net.emustudio.emulib.number.Numbers.*;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.fail;

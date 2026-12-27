@@ -5,7 +5,7 @@ package net.emustudio.emulib.plugin;
 import com.electronwill.nightconfig.core.UnmodifiableConfig;
 import com.electronwill.nightconfig.core.io.ParsingException;
 import com.electronwill.nightconfig.toml.TomlParser;
-import net.emustudio.emulib.application.ContextPool;
+import net.emustudio.emulib.application.plugins.ContextPool;
 import net.emustudio.emulib.plugin.annotations.PLUGIN_TYPE;
 
 import java.io.IOException;

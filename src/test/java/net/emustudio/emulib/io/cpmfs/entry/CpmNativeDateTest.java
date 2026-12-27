@@ -7,7 +7,7 @@ import org.junit.Test;
 
 import java.nio.ByteBuffer;
 
-import static net.emustudio.emulib.Numbers.bin2bcd;
+import static net.emustudio.emulib.number.Numbers.bin2bcd;
 import static net.emustudio.emulib.io.cpmfs.entry.CpmFile.ENTRY_SIZE;
 import static net.emustudio.emulib.io.cpmfs.entry.CpmNativeDate.*;
 import static org.junit.Assert.*;
