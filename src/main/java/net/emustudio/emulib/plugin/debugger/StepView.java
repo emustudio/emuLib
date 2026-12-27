@@ -689,9 +689,9 @@ public final class StepView {
 
         void registerPair(String name, String high, String low) {
             List<String> names = new ArrayList<>(bindings.keySet());
-            LongSupplier upper = bindings.get(high).number;
-            LongSupplier lower = bindings.get(low).number;
-            register(name, Field.bytePair(name, names.indexOf(high), names.indexOf(low)),
+            LongSupplier upper = bindings.get(key(high)).number;
+            LongSupplier lower = bindings.get(key(low)).number;
+            register(name, Field.bytePair(name, names.indexOf(key(high)), names.indexOf(key(low))),
                     () -> (upper.getAsLong() << 8) | lower.getAsLong());
         }
 
@@ -704,13 +704,18 @@ public final class StepView {
         }
 
         private void bind(String name, Binding binding) {
-            bindings.put(name, binding);
+            bindings.put(key(name), binding);
             layout = null;
         }
 
+        /** Finds a field by case-insensitive name. */
         Supplier<Object> binding(String name) {
-            Binding binding = bindings.get(name);
+            Binding binding = bindings.get(key(name));
             return binding == null ? null : binding.inspect;
+        }
+
+        private static String key(String name) {
+            return name.toUpperCase(Locale.ROOT);
         }
 
         void clearAccesses() {

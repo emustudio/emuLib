@@ -236,6 +236,41 @@ public class DebuggingSupportTest {
     }
 
     @Test
+    public void readOnlyMemoryForwardsListenersToTheWrappedMemory() {
+        MemoryContext<Byte> memory = DebuggingSupport.readOnly(cells, at -> at);
+        List<Integer> changes = new ArrayList<>();
+        MemoryContext.MemoryListener listener = new MemoryContext.MemoryListener() {
+            @Override public void memoryContentChanged(int from, int to) { changes.add(from); }
+            @Override public void memorySizeChanged() { changes.add(-1); }
+        };
+
+        memory.addMemoryListener(listener);
+        cells.notifyMemoryContentChanged(3);
+        memory.setMemoryNotificationsEnabled(false);
+        assertFalse(cells.areMemoryNotificationsEnabled());
+        cells.notifyMemoryContentChanged(4);
+        memory.setMemoryNotificationsEnabled(true);
+        memory.removeMemoryListener(listener);
+        cells.notifyMemoryContentChanged(5);
+
+        assertEquals(List.of(3), changes);
+        assertTrue(memory.areMemoryNotificationsEnabled());
+    }
+
+    @Test
+    public void fieldNamesAreCaseInsensitive() {
+        DebuggingSupport support = new DebuggingSupport("test", StepView.AccessFormat.BYTE, null);
+        support.register("h", 1, () -> 0x12);
+        support.register("l", 1, () -> 0x34);
+        support.registerPair("hl", "H", "L");
+        support.inspect("mode", () -> "fast");
+
+        assertTrue(support.compile("HL == 0x1234 && reg('Hl') == 0x1234").test());
+        assertEquals("fast", support.compile("Mode").display().text);
+        assertEquals("fast", support.compile("reg('MODE')").display().text);
+    }
+
+    @Test
     public void locationsAreSingleNonNegativeNumbers() {
         assertEquals(5, DebuggingSupport.location(List.of(5L)));
         assertThrows(IllegalArgumentException.class, () -> DebuggingSupport.location(List.of()));

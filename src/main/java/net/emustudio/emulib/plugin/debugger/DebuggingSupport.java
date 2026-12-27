@@ -5,7 +5,6 @@ package net.emustudio.emulib.plugin.debugger;
 import net.emustudio.emulib.plugin.cpu.DecodedInstruction;
 import net.emustudio.emulib.plugin.cpu.Decoder;
 import net.emustudio.emulib.plugin.cpu.InvalidInstructionException;
-import net.emustudio.emulib.plugin.memory.AbstractMemoryContext;
 import net.emustudio.emulib.plugin.memory.MemoryContext;
 
 import javax.annotation.concurrent.NotThreadSafe;
@@ -92,7 +91,7 @@ public final class DebuggingSupport implements Debugging {
 
     /**
      * Registers a numeric field: an unsigned 1-, 2- or 4-byte value, or a signed 8-byte value.
-     * Expressions look names up in upper case.
+     * Field names are case-insensitive in expressions.
      */
     public void register(String name, int width, LongSupplier read) {
         recorder.register(name, width, read);
@@ -324,17 +323,22 @@ public final class DebuggingSupport implements Debugging {
     }
 
     /**
-     * Wraps a memory for decoders and displays. Reads use {@link MemoryContext#peek}. Writes fail.
+     * Wraps a memory for decoders and displays. Reads use {@link MemoryContext#peek}. Writes fail. Memory listeners
+     * and notification settings go to the wrapped memory.
      *
      * @param location maps each location the way the CPU addresses memory, for example {@code at -> at & 0xFFFF}
      *                 for a 16-bit address bus
      */
     public static <T> MemoryContext<T> readOnly(MemoryContext<T> memory, IntUnaryOperator location) {
         Objects.requireNonNull(location);
-        return new AbstractMemoryContext<>() {
+        return new MemoryContext<>() {
             @Override public String getName() { return memory.getName(); }
             @Override public int getSize() { return memory.getSize(); }
             @Override public Class<T> getCellTypeClass() { return memory.getCellTypeClass(); }
+            @Override public void addMemoryListener(MemoryListener listener) { memory.addMemoryListener(listener); }
+            @Override public void removeMemoryListener(MemoryListener listener) { memory.removeMemoryListener(listener); }
+            @Override public void setMemoryNotificationsEnabled(boolean enabled) { memory.setMemoryNotificationsEnabled(enabled); }
+            @Override public boolean areMemoryNotificationsEnabled() { return memory.areMemoryNotificationsEnabled(); }
 
             @Override
             public T read(int at) {
@@ -366,7 +370,7 @@ public final class DebuggingSupport implements Debugging {
     }
 
     private Supplier<Object> binding(String name) {
-        Supplier<Object> binding = recorder.binding(name.toUpperCase(Locale.ROOT));
+        Supplier<Object> binding = recorder.binding(name);
         if (binding == null) throw new IllegalArgumentException("Unknown " + machine + " value: " + name);
         return binding;
     }
