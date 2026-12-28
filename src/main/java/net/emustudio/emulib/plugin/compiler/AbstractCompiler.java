@@ -102,6 +102,7 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
      * @param <P>     type of the payload
      */
     protected final <P> void publish(DefaultCompilerContext<P> context, CompiledProgram<P> program) {
+        Objects.requireNonNull(context);
         Objects.requireNonNull(program);
         Compilation current = getCompilation();
         current.publications.add(() -> context.setCompiledProgram(program));

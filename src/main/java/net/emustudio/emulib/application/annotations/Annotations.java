@@ -76,7 +76,8 @@ public interface Annotations {
     void remove(Annotation annotation);
 
     /**
-     * Removes all annotations of the calling plugin.
+     * Removes all annotations of the calling plugin. Listeners are called after all of them are removed, so a listener which
+     * fails cannot keep any of them.
      */
     void removeAll();
 

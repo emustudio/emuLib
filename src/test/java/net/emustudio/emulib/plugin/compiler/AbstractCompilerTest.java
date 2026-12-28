@@ -200,6 +200,47 @@ public class AbstractCompilerTest {
     }
 
     @Test
+    public void testOldAnnotationsAreRemovedEvenIfTheirListenerFails() {
+        annotations.add(Annotation.ofUser(0, 1, Annotations.Kind.COMMENT, "note of the user"));
+        compiler.compilation = (source, output) -> {
+            compiler.annotate(0, 1, Annotations.Kind.LABEL, "first", POSITION);
+            compiler.annotate(1, 2, Annotations.Kind.LABEL, "second", POSITION);
+            compiler.publish(context, program("code", output));
+        };
+        compiler.compile(SOURCE, OUTPUT);
+        events.clear();
+        annotations.addListener(new AnnotationListener() {
+            @Override
+            public void added(Annotation annotation) {
+            }
+
+            @Override
+            public void removed(Annotation annotation) {
+                throw new IllegalStateException("test");
+            }
+        });
+
+        assertFalse(compiler.compile(SOURCE, OUTPUT));
+
+        assertEquals("finish false", events.get(events.size() - 1));
+        assertEquals(Optional.empty(), context.getCompiledProgram());
+        assertEquals(List.of("note of the user"), annotationTexts());
+    }
+
+    @Test
+    public void testPublishingInNullContextDoesNotBreakNextCompilations() {
+        compiler.compilation = (source, output) -> {
+            compiler.annotate(0, 1, Annotations.Kind.LABEL, "first", POSITION);
+            compiler.publish(null, program("code", output));
+        };
+        assertFalse(compiler.compile(SOURCE, OUTPUT));
+        assertEquals(List.of(), annotationTexts());
+
+        compiler.compilation = this::compileSuccessfully;
+        assertTrue(compiler.compile(SOURCE, OUTPUT));
+    }
+
+    @Test
     public void testUnknownOutputFileType() {
         compiler.compilation = (source, output) -> events.add("compiled");
 
