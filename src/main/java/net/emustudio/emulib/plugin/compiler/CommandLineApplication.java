@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The application of a compiler which runs outside of emuStudio, see {@link CompilerCommandLine}.
+ * The application of a compiler which runs outside of emuStudio, e.g. from the command line.
  * <p>
  * There is no emulated computer, so nobody uses the context and the annotations of the compiler, and the compiler has
  * no settings. Other services throw {@link UnsupportedOperationException}.
