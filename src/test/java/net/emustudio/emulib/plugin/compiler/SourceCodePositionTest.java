@@ -33,6 +33,13 @@ public class SourceCodePositionTest {
         assertNotEquals(position, new SourceCodePosition(Path.of("src", "program.asm"), 3, 1));
         assertNotEquals(position, new SourceCodePosition(Path.of("src", "program.asm"), 4, 0));
         assertNotEquals(position, new SourceCodePosition(Path.of("program.asm"), 3, 0));
+
+        CompilerMessage message = new CompilerMessage(CompilerMessage.Type.ERROR, "Unknown symbol", position);
+        CompilerMessage sameMessage = new CompilerMessage(CompilerMessage.Type.ERROR, "Unknown symbol", same);
+        assertEquals(message, sameMessage);
+        assertEquals(message.hashCode(), sameMessage.hashCode());
+        assertNotEquals(message, new CompilerMessage(CompilerMessage.Type.WARNING, "Unknown symbol", position));
+        assertNotEquals(message, new CompilerMessage(CompilerMessage.Type.ERROR, "Unknown symbol", null));
     }
 
     @Test

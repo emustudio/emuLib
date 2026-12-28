@@ -774,6 +774,8 @@ Notes:
 * Compilers with an ANTLR grammar use `AntlrLexer` for highlighting and `SyntaxErrorListener` for syntax errors, both from
   `net.emustudio.emulib.plugin.compiler.antlr`.
 * A path in an include directive should be a token of the type `INCLUDE_PATH`. The editor can then open the file.
+* A compiler can also run without emuStudio. Its main class creates the compiler with a `CommandLineApplication` and runs it
+  with `CompilerCommandLine`, which has the common options, prints messages and returns the exit code.
 
 == Automation
 
