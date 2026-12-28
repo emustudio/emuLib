@@ -2,6 +2,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.ui;
 
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -85,6 +86,18 @@ public interface TableModel {
      */
     default Set<Style> getStyle(int row, int column) {
         return Set.of();
+    }
+
+    /**
+     * Returns colors which mark a cell, e.g. those of its annotations. The table mixes them into the background, so the
+     * text stays readable. A terminal does not show them, so they should not be the only way to get the information.
+     *
+     * @param row    row
+     * @param column column
+     * @return colors {@code 0xRRGGBB}; empty for the usual background
+     */
+    default List<Integer> getMarks(int row, int column) {
+        return List.of();
     }
 
     /**

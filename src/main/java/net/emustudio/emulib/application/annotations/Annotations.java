@@ -5,6 +5,7 @@ package net.emustudio.emulib.application.annotations;
 import net.emustudio.emulib.plugin.compiler.SourceCodePosition;
 
 import java.util.List;
+import java.util.OptionalInt;
 
 /**
  * Notes attached to memory addresses: labels, comments, source code and breakpoints.
@@ -114,6 +115,18 @@ public interface Annotations {
      * @return annotations which contain any address of the range, ordered by their start
      */
     List<Annotation> get(int start, int end);
+
+    /**
+     * Returns the color with which emuStudio marks an annotation: the user chose it, or it is derived from addresses of the
+     * annotation. A window of a plugin can use it to mark the same addresses, see
+     * {@link net.emustudio.emulib.ui.TableModel#getMarks(int, int)}.
+     *
+     * @param annotation annotation
+     * @return color {@code 0xRRGGBB}; empty if annotations have no colors, e.g. in a compiler run from the command line
+     */
+    default OptionalInt getColor(Annotation annotation) {
+        return OptionalInt.empty();
+    }
 
     /**
      * Adds a listener of changes made by anybody.
