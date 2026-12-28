@@ -47,6 +47,17 @@ public interface Container<C extends Container<C>> extends Widget<C> {
     Panel grid(int columns);
 
     /**
+     * Adds a panel which fills rows of the given number of widgets, from left to right. Unlike in a {@link #grid(int) grid},
+     * all places are equally large and each widget fills its place, e.g. like keys of a keypad. A terminal shows it as a
+     * grid.
+     *
+     * @param columns number of widgets in a row, at least 1
+     * @return new panel
+     * @throws IllegalArgumentException if the number is lower than 1
+     */
+    Panel tiles(int columns);
+
+    /**
      * Adds a panel with widgets below each other, which scrolls if they do not fit. It should {@link Widget#grow() grow}.
      *
      * @return new panel
@@ -138,6 +149,16 @@ public interface Container<C extends Container<C>> extends Widget<C> {
      * @return new toggle
      */
     Toggle toggle(String text);
+
+    /**
+     * Adds a two-state button, which is off at first. It stays pressed when it is on. A terminal shows it as a
+     * {@link #toggle(String) toggle}.
+     *
+     * @param text text on the button; must not be empty
+     * @return new toggle
+     * @throws IllegalArgumentException if the text is empty
+     */
+    Toggle toggleButton(String text);
 
     /**
      * Adds a choice of one item. The first item is selected at first.

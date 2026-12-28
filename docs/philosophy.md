@@ -365,8 +365,9 @@ interface DeviceContext<T> extends Context {
 - Containers: `Window`, `Panel`, `Section`, `Tabs`, `Split`, `Toolbar`.
 - Controls: `Label`, `Image`, `Lamp`, `Button`, `Toggle`, `Choice`, `TextField`, `ComboField`, `NumberField`, `Slider`, `Progress`, `TextArea`.
 - Data: `Table` (with a `TableModel`), `ListBox`. Screens: `TextScreen`, `PixelScreen`. `TextScreen.background(...)` puts the text in a picture of the original device.
+- A panel can look like the original device: `Panel.colors/margin/gap`, `Lamp.images`, and `toggleButton` with an icon for each state. Use it only for that; other windows follow the theme.
 - `PixelScreen` in CLI mode: `UnsupportedOperationException`; check `getRunMode().isGui()`.
-- Layout by structure (`row`, `column`, `grid`, `scroll`, `stack` for pages in one place, and `grow()` for the widget which takes free space); styles `BOLD`, `MUTED`, `WARNING`, `ERROR`, `HIGHLIGHT`, `MONOSPACE`.
+- Layout by structure (`row`, `column`, `grid`, `scroll`, `tiles` for equally large places, `stack` for pages in one place, and `grow()` for the widget which takes free space); styles `BOLD`, `MUTED`, `WARNING`, `ERROR`, `HIGHLIGHT`, `MONOSPACE`.
 - An `on...` method sets the only callback of its kind, and reports only actions of the user, not changes made by the plugin.
 - `Key` and `KeyEvent` (press and release), delivered only to the focused window or screen. CLI mode generates the release.
 - Widgets may be updated from any thread; drawing is limited to 60 times a second. Callbacks, table models and `showGUI()` run on the UI thread.

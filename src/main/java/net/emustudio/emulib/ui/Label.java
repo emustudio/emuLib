@@ -23,4 +23,11 @@ public interface Label extends Widget<Label> {
      * @throws IllegalArgumentException if the number is lower than 1
      */
     Label wrap(int characters);
+
+    /**
+     * Puts the text to the middle of the free width, e.g. as a caption above other widgets. It is on the left at first.
+     *
+     * @return this
+     */
+    Label center();
 }
