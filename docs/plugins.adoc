@@ -495,6 +495,7 @@ public class ExampleTerminal extends AbstractPlugin implements Device {
     private final boolean automation;
     private Window window;
     private volatile TextArea text;
+    private volatile boolean inputEnded;
 
     public ExampleTerminal(long pluginId, ApplicationApi applicationApi, PluginSettings settings) {
         super(pluginId, applicationApi, settings);
@@ -560,6 +561,8 @@ public class ExampleTerminal extends AbstractPlugin implements Device {
             // the computer is closing
         } catch (IOException e) {
             applicationApi.getDialogs().showError("Cannot read the console: " + e.getMessage(), "Terminal");
+        } finally {
+            inputEnded = true;
         }
     }
 
@@ -577,6 +580,15 @@ public class ExampleTerminal extends AbstractPlugin implements Device {
         @Override
         public boolean canWrite() {
             return true;
+        }
+
+        @Override
+        public ReadState getReadState(int address) {
+            boolean ended = inputEnded;     // must be read before the keys, because the last key could come in between
+            if (!keys.isEmpty()) {
+                return ReadState.READY;
+            }
+            return ended ? ReadState.ENDED : ReadState.WAITING;
         }
 
         @Override
@@ -606,7 +618,7 @@ Notes:
 * The window is described once. emuStudio draws it graphically or in a text terminal.
 * Callbacks run on the UI thread, `read` and `write` on the emulation thread. Data between them must be thread-safe.
 * `read` returns 0 if no key is ready. It must not wait for one, because the CPU could not be paused or stopped. So the
-  console is read in a separate thread.
+  console is read in a separate thread. `getReadState` tells the zero key from no key and from the end of the input.
 * A device which cannot be read or written returns `false` in `canRead()` or `canWrite()`. The CPU can ask only once, when
   the device is attached.
 
