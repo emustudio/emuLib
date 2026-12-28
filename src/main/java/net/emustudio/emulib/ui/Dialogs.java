@@ -7,6 +7,7 @@ import net.emustudio.emulib.io.FileType;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * Messages and simple questions for the user, shown as dialogs or in the terminal.
@@ -77,6 +78,35 @@ public interface Dialogs {
      * @return number; empty if the user cancelled the dialog
      */
     Optional<Double> readDouble(String message, String title, double initial);
+
+    /**
+     * Asks for one item of a list. Items are shown by {@link Object#toString()}.
+     *
+     * @param message what to choose
+     * @param title   title
+     * @param items   offered items, at least one
+     * @param initial item selected at first
+     * @param <T>     type of items
+     * @return chosen item; empty if the user cancelled the dialog
+     * @throws IllegalArgumentException if the initial item is not among the items
+     */
+    default <T> Optional<T> choose(String message, String title, List<T> items, T initial) {
+        return choose(message, title, items, initial, Object::toString);
+    }
+
+    /**
+     * Asks for one item of a list.
+     *
+     * @param message what to choose
+     * @param title   title
+     * @param items   offered items, at least one
+     * @param initial item selected at first
+     * @param format  returns the text of an item
+     * @param <T>     type of items
+     * @return chosen item; empty if the user cancelled the dialog
+     * @throws IllegalArgumentException if the initial item is not among the items
+     */
+    <T> Optional<T> choose(String message, String title, List<T> items, T initial, Function<? super T, String> format);
 
     /**
      * Asks for an existing file.
