@@ -21,6 +21,7 @@ import net.emustudio.emulib.plugin.compiler.CompilerContext;
 import net.emustudio.emulib.plugin.compiler.ProgramLoader;
 import net.emustudio.emulib.plugin.cpu.CPU;
 import net.emustudio.emulib.plugin.cpu.CPUContext;
+import net.emustudio.emulib.plugin.device.DeviceContext;
 import org.easymock.EasyMock;
 import org.junit.After;
 import org.junit.Before;
@@ -142,6 +143,28 @@ public class DocumentationExamplesTest {
             }
             assertEquals("AB", output.toString().replace("\0", ""));
             terminal.destroy();
+        }
+    }
+
+    @Test(timeout = 20_000)
+    public void testTerminalTellsStateOfInput() throws Exception {
+        try (PipedOutputStream keyboard = new PipedOutputStream(); PipedInputStream openInput = new PipedInputStream(keyboard)) {
+            input = openInput;
+            createComputer();
+            DeviceContext<?> port = context(DeviceContext.class);
+            assertEquals(DeviceContext.ReadState.WAITING, port.getReadState(16));
+
+            keyboard.write(0);
+            keyboard.close();
+            while (port.getReadState(16) == DeviceContext.ReadState.WAITING) {
+                Thread.sleep(1);
+            }
+            assertEquals(DeviceContext.ReadState.READY, port.getReadState(16));
+            assertEquals((byte) 0, port.read(16));
+            while (port.getReadState(16) == DeviceContext.ReadState.WAITING) {
+                Thread.sleep(1);
+            }
+            assertEquals(DeviceContext.ReadState.ENDED, port.getReadState(16));
         }
     }
 

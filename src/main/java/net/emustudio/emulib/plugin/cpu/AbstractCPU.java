@@ -390,6 +390,19 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
      */
     @Override
     public final void setTargetFrequencyKHz(double kHz) {
+        checkFrequency(kHz);
+        if (!applicationApi.getRunMode().isAutomation()) {
+            settings.set(FREQUENCY_SETTING, kHz);
+        }
+        clock.setTargetFrequencyKHz(kHz);
+    }
+
+    final void setUnsavedFrequencyKHz(double kHz) {
+        checkFrequency(kHz);
+        clock.setTargetFrequencyKHz(kHz);
+    }
+
+    private void checkFrequency(double kHz) {
         if (frequencySetting == null) {
             throw new UnsupportedOperationException("The CPU does not have an adjustable frequency");
         }
@@ -397,10 +410,6 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
             throw new IllegalArgumentException("CPU frequency must be positive, but is " + kHz + " kHz");
         }
         frequencySetting.convert(kHz);
-        if (!applicationApi.getRunMode().isAutomation()) {
-            settings.set(FREQUENCY_SETTING, kHz);
-        }
-        clock.setTargetFrequencyKHz(kHz);
     }
 
     @Override

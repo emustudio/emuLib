@@ -145,7 +145,8 @@ it uses `getOrThrow`.
 
 * `MachineControl` puts commands of all plugins and of the user into one queue. Its methods return at once and can be
   called from any thread. The emulation thread must not wait for the result.
-* The emulation thread must not wait for input either, because the CPU could not be paused or stopped.
+* The emulation thread must not wait for input either, because the CPU could not be paused or stopped. A CPU which needs a
+  value asks `DeviceContext.getReadState`. While it is `WAITING`, the CPU repeats the instruction.
 * `CPU.run()` blocks until the CPU stops. `pause()` and `stop()` only ask it to stop, and return at once.
 * State of a CPU is changed only while the CPU is stopped. `AbstractCPU.whileStopped` does it safely from other threads.
 * Widgets can be updated from any thread, also after every instruction. emuStudio draws at most 60 times a second.
@@ -181,7 +182,8 @@ app -> loader : load(program)
 
 * The extension of the output file selects its format.
 * Loading does not reset the computer and it can overwrite older programs. After a memory has loaded a program, the next reset
-  starts the CPU at the entry point of the program.
+  starts the CPU at the entry point of the program. A memory which loads an image by itself, e.g. from its window, sets the
+  address with `MachineControl.setProgramStart`.
 * Annotations of the previous compilation are replaced. If the compilation fails, they are removed.
 * Lines of source code begin with 1, columns begin with 0, as in ANTLR.
 
@@ -203,6 +205,8 @@ The debugger, watches and the panel of the CPU are described by expressions, e.g
 symbols (values and functions), columns of the debugger and entries of the CPU panel. emuStudio evaluates and draws them, so
 plugins need no widgets for it. The Javadoc of `Debugging` has the grammar and all built-in symbols.
 
+* The debugger has default columns (address, labels, instruction, opcode, comments), which emuLib lists in
+  `Debugging.DEFAULT_DEBUG_COLUMNS`. Plugins add columns after them, or clear them and choose their own.
 * Expressions only read. Suppliers of values are called often and from more threads, so they must be fast and without side
   effects.
 * While the CPU is running, the debugger and watches are disabled. In the CPU panel, only entries made of `state` and `freq`
@@ -211,7 +215,8 @@ plugins need no widgets for it. The Javadoc of `Debugging` has the grammar and a
 == Speed of the CPU
 
 A CPU has an adjustable speed if it declares the setting `frequency_khz`. emuStudio then shows a field in the CPU panel. A
-new value is used at once and it is saved to the same setting.
+new value is used at once and it is saved to the same setting. A plugin can change the speed too, with
+`CPUContext.setTargetFrequencyKHz`, for example when the program asks for it. Such a change is not saved.
 
 `AbstractCPU` has a `CpuClock`, which slows the CPU down and measures its real frequency. The CPU has to report the number of
 executed cycles. Devices which need time get the cycles from `CPUContext.addPassedCyclesListener`, so they keep pace with

@@ -38,7 +38,27 @@ public interface DeviceContext<T> extends Context {
     boolean canWrite();
 
     /**
-     * Reads a value from the device.
+     * Tells whether the device has a value to read. The other side should ask before {@link #read(int)} if a missing value
+     * matters, for example if the program waits for a key. The method returns at once and does not take the value.
+     * <p>
+     * Devices whose value is always valid do not have to override it.
+     *
+     * @param address address or port. A device with only one ignores it.
+     * @return state of the input; {@link ReadState#READY} if the device does not override this method
+     * @throws UnsupportedOperationException if {@link #canRead()} is false
+     * @throws IllegalArgumentException      if the device cannot be read at this address
+     */
+    default ReadState getReadState(int address) {
+        if (!canRead()) {
+            throw new UnsupportedOperationException("The device cannot be read");
+        }
+        return ReadState.READY;
+    }
+
+    /**
+     * Reads a value from the device. It must not wait for the value, because the CPU could not be paused or stopped. If no
+     * value is ready, see {@link #getReadState(int)}, the device returns what the real one would, for example 0 or the last
+     * value.
      *
      * @param address address or port. A device with only one ignores it.
      * @return value
@@ -55,4 +75,22 @@ public interface DeviceContext<T> extends Context {
      * @throws UnsupportedOperationException if {@link #canWrite()} is false
      */
     void write(int address, T value);
+
+    /**
+     * State of the input of a device.
+     */
+    enum ReadState {
+        /**
+         * A value can be read.
+         */
+        READY,
+        /**
+         * There is no value yet, but it can come later.
+         */
+        WAITING,
+        /**
+         * There is no value and none will come, for example at the end of an input file.
+         */
+        ENDED
+    }
 }
