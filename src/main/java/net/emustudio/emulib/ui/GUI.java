@@ -26,8 +26,12 @@ public interface GUI {
      * <p>
      * While the dialog is open, the user cannot use other windows. {@link Window#show()} returns after the dialog is
      * closed, in any thread; so the caller must not hold a lock which the UI thread might need. If the UI thread calls it,
-     * windows are still drawn while it waits. Where no window can be shown, it returns at once, like if the user closed the
-     * dialog.
+     * windows are still drawn while it waits.
+     * <p>
+     * In {@link net.emustudio.emulib.application.RunMode#isAutomation() automation}, with or without a graphical
+     * interface, a dialog of a plugin is not opened, because there is no user who could close it. {@link Window#show()}
+     * returns at once and a warning is logged. The plugin must continue as if the user cancelled the dialog. As the
+     * dialog was not open, {@link Window#onClose(Runnable)} is not called, and widgets keep their values.
      * <p>
      * For messages and simple questions use {@link Dialogs}.
      *

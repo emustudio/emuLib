@@ -13,7 +13,7 @@ public interface Window extends Container<Window> {
 
     /**
      * Opens the window. If it is already open, it is brought to the front. A {@link GUI#dialog(String) dialog} waits here
-     * until it is closed.
+     * until it is closed; in automation, a dialog of a plugin is not opened.
      */
     void show();
 

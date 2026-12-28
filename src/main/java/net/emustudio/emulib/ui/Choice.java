@@ -16,7 +16,8 @@ import java.util.function.Predicate;
 public interface Choice<T> extends Widget<Choice<T>> {
 
     /**
-     * Replaces the items. If the selected item is not among the new ones, the first one is selected.
+     * Replaces the items. If the selected item is not among the new ones, the first one which can be selected is
+     * selected, see {@link #itemEnabled(Predicate)}. If there is none, no item is selected.
      *
      * @param items new items; can be empty
      * @return this
@@ -41,7 +42,7 @@ public interface Choice<T> extends Widget<Choice<T>> {
 
     /**
      * Sets which items the user can select. All of them at first. If the selected item is not one of them, the first item
-     * which can be selected is selected.
+     * which can be selected is selected. If there is none, no item is selected.
      *
      * @param enabled returns true if an item can be selected. It can be called on any thread.
      * @return this

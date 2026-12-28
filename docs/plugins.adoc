@@ -777,7 +777,7 @@ Automation runs the computer without any interaction with the user. emuStudio re
 * reads input from a file or from `Console.in()`, and writes output to a file or to `Console.out()`,
 * does not wait for input on the emulation thread, but reads `Console.in()` in its own thread,
 * does not wait for the user. `Dialogs` do not wait either: messages are logged, and questions are answered with nothing or
-  `CANCEL`.
+  `CANCEL`. A dialog made with `GUI.dialog` is not opened and its `show()` returns at once.
 
 With a GUI, emuStudio calls `showGUI()` of every memory and device which supports it, so the user can watch. Without a GUI,
 it is not called.
