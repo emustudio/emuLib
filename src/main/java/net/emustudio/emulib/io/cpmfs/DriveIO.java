@@ -145,14 +145,16 @@ public class DriveIO implements AutoCloseable {
      * Checksums and headers are not verified.
      *
      * @param position track and logical sector of the record
-     * @return record data
+     * @return record data, at most {@link CpmFormat#RECORD_SIZE} bytes
      * @throws IOException if the sector cannot be read, for example because the image ends before it
      */
     public ByteBuffer readRecord(Position position) throws IOException {
         long offset = cpmFormat.positionToOffset(position);
         ByteBuffer staged = pendingWrites == null ? null : pendingWrites.get(offset);
         ByteBuffer sector = staged == null ? readBytes(offset, cpmFormat.sectorSize) : copy(staged);
-        return sectorOps.toRecord(sector, position);
+        ByteBuffer record = sectorOps.toRecord(sector, position);
+        // DUMMY sector ops return the whole sector, which can be longer than a record
+        return record.limit(Math.min(record.limit(), record.position() + CpmFormat.RECORD_SIZE));
     }
 
     /**

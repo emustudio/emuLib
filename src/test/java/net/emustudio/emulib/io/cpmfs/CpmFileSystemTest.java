@@ -5,6 +5,7 @@ package net.emustudio.emulib.io.cpmfs;
 import net.emustudio.emulib.io.cpmfs.entry.CpmFile;
 import net.emustudio.emulib.io.cpmfs.entry.CpmPlusDiscLabel;
 import net.emustudio.emulib.io.cpmfs.entry.DateStamp;
+import net.emustudio.emulib.io.cpmfs.sectorops.Altair8mits;
 import net.emustudio.emulib.io.cpmfs.sectorops.SectorOps;
 import org.junit.Before;
 import org.junit.Rule;
@@ -457,6 +458,104 @@ public class CpmFileSystemTest {
             image = Files.readAllBytes(imageFile);
             assertEquals((byte) 0xE5, image[DIRECTORY_OFFSET]);
             assertEquals(labeled ? (byte) 0xE5 : 0x10, image[DIRECTORY_OFFSET + 32]);
+        }
+    }
+
+    @Test
+    public void testLabelAndRemoveDoNotUseEntriesAboveDrm() throws IOException {
+        // 2 KiB directory block holds 64 entries, but DRM allows only 32
+        DiskParameterBlock dpb = DiskParameterBlock.fromBSH(16, 16, 4, 59, 31, 0x80, 0, 2);
+        CpmFormat format = new CpmFormat("grouped", dpb, 128, 1, Collections.emptyList(),
+                SectorOps.DUMMY, false, DateFormat.NOT_USED);
+        Path path = folder.getRoot().toPath().resolve("grouped.dsk");
+        DriveIO.format(path, format);
+        byte[] image = Files.readAllBytes(path);
+        int hidden = DIRECTORY_OFFSET + (dpb.drm + 1) * 32;
+        new CpmFile((byte) 0, "HIDDEN", 0, 0, (byte) 0, (byte) 0, (byte) 0, Collections.nCopies(16, (byte) 0))
+                .toEntry().get(image, hidden, 32);
+        new CpmPlusDiscLabel("LABEL", (byte) CpmPlusDiscLabel.MODE_LABEL_EXISTS, (byte) 0, new byte[8],
+                DateStamp.EMPTY, DateStamp.EMPTY).toEntry().get(image, hidden + 32, 32);
+        Files.write(path, image);
+
+        try (DriveIO drive = new DriveIO(path, format, READ, WRITE)) {
+            CpmFileSystem fs = new CpmFileSystem(drive);
+            assertEquals("", fs.getLabel());
+            fs.removeFile("HIDDEN");
+        }
+
+        assertArrayEquals(image, Files.readAllBytes(path));
+    }
+
+    @Test
+    public void testRemoveFileChangesOnlyStatus() throws IOException {
+        openFs().writeFile("FILE.TXT", "text");
+        byte[] image = Files.readAllBytes(imageFile);
+        image[DIRECTORY_OFFSET + 2] |= (byte) 0x80; // user-defined attribute
+        image[DIRECTORY_OFFSET + 12] |= (byte) 0xE0; // EX
+        image[DIRECTORY_OFFSET + 14] |= (byte) 0xC0; // S2
+        Files.write(imageFile, image);
+
+        openFs().removeFile("FILE.TXT");
+
+        image[DIRECTORY_OFFSET] = (byte) 0xE5;
+        assertArrayEquals(image, Files.readAllBytes(imageFile));
+    }
+
+    @Test
+    public void testRemoveFileWritesOnlyBlocksWithTheFile() throws IOException {
+        final int sectorSize = 137;
+        DiskParameterBlock dpb = DiskParameterBlock.fromBSH(16, 16, 3, 59, 63, 0xC0, 0, 2);
+        CpmFormat format = new CpmFormat("altair", dpb, sectorSize, 1, Collections.emptyList(),
+                new Altair8mits(), false, DateFormat.NOT_USED);
+        Path path = folder.getRoot().toPath().resolve("altair.dsk");
+        DriveIO.format(path, format);
+
+        try (DriveIO drive = new DriveIO(path, format, READ, WRITE)) {
+            CpmFileSystem fs = new CpmFileSystem(drive);
+            fs.writeFile("A", "text");
+            // Encoding of a sector writes the stop byte FFh, so 0 stays only in sectors which are not written
+            byte[] image = Files.readAllBytes(path);
+            int stopByte = 2 * 16 * sectorSize + 131;
+            int stopByteOfSecondBlock = stopByte + 8 * sectorSize;
+            image[stopByte] = 0;
+            image[stopByteOfSecondBlock] = 0;
+            Files.write(path, image);
+
+            fs.removeFile("NONE");
+            assertArrayEquals(image, Files.readAllBytes(path));
+
+            fs.removeFile("A");
+            image = Files.readAllBytes(path);
+            assertEquals((byte) 0xFF, image[stopByte]);
+            assertEquals(0, image[stopByteOfSecondBlock]);
+        }
+    }
+
+    @Test
+    public void testFileCanHave32MiB() throws IOException {
+        CpmFileSystem fs = openFs();
+        byte[] before = Files.readAllBytes(imageFile);
+        int maxSize = 32 * 1024 * 1024;
+
+        IOException error = assertThrows(IOException.class, () -> fs.writeFileBytes("BIG.BIN", new byte[maxSize + 1]));
+        assertEquals("File cpm://BIG.BIN is too big for CP/M", error.getMessage());
+
+        error = assertThrows(IOException.class, () -> fs.writeFileBytes("BIG.BIN", new byte[maxSize]));
+        assertEquals("No free space in directory", error.getMessage());
+        assertArrayEquals(before, Files.readAllBytes(imageFile));
+    }
+
+    @Test
+    public void testTooManyUnusedBytesMeanFullRecord() throws IOException {
+        CpmFormat format = new CpmFormat("unused", cpmFormat.dpb, 128, 1, Collections.emptyList(),
+                SectorOps.DUMMY, true, DateFormat.NOT_USED);
+        openFs().writeFileBytes("DATA.BIN", new byte[10]);
+        byte[] image = Files.readAllBytes(imageFile);
+        image[DIRECTORY_OFFSET + BC] = (byte) 200;
+        Files.write(imageFile, image);
+
+        try (DriveIO drive = new DriveIO(imageFile, format, READ)) {
+            assertEquals(CpmFormat.RECORD_SIZE, new CpmFileSystem(drive).readFileBytes("DATA.BIN").length);
         }
     }
 }

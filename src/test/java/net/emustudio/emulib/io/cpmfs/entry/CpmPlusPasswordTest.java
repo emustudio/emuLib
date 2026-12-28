@@ -68,4 +68,13 @@ public class CpmPlusPasswordTest {
         CpmPlusPassword pw = new CpmPlusPassword((byte) 0x10, "HELLO   ", "COM", (byte) 0x80, (byte) 0x66, ENCODED_ABC);
         assertTrue(pw.toString(), pw.toString().endsWith("mode=80; passwordByte=66; password='ABC'"));
     }
+
+    @Test
+    public void testFromEntryClearsBit7OfName() {
+        ByteBuffer entry = new CpmPlusPassword((byte) 0x10, "HELLO", "COM", (byte) 0, (byte) 0, new byte[8]).toEntry();
+        entry.put(1, (byte) ('H' | 0x80));
+        entry.put(9, (byte) ('C' | 0x80));
+
+        assertEquals("HELLO.COM", CpmPlusPassword.fromEntry(entry).getFileName());
+    }
 }

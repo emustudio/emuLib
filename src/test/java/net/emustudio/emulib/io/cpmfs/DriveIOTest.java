@@ -201,4 +201,28 @@ public class DriveIOTest {
 
         assertEquals(1, Files.readAllBytes(imageFile)[(int) offset]);
     }
+
+    @Test
+    public void testStagedWriteSkipsUnchangedRecordInBiggerSector() throws Exception {
+        DiskParameterBlock dpb = DiskParameterBlock.fromBSH(16, 16, 3, 59, 31, 0x80, 0, 2);
+        CpmFormat format = new CpmFormat("big-sectors", dpb, 256, 1, Collections.emptyList(),
+                SectorOps.DUMMY, false, DateFormat.NOT_USED);
+        Path image = folder.getRoot().toPath().resolve("big-sectors.dsk");
+        DriveIO.format(image, format);
+        byte[] bytes = Files.readAllBytes(image);
+        Position position = format.blockToPosition(1);
+        int afterRecord = (int) format.positionToOffset(position) + CpmFormat.RECORD_SIZE;
+        bytes[afterRecord] = 7;
+        Files.write(image, bytes);
+
+        try (FileChannel channel = FileChannel.open(image, READ, WRITE)) {
+            DriveIO io = DriveIO.forMountedImage(format, channel);
+            ByteBuffer record = io.readRecord(position);
+            assertEquals(CpmFormat.RECORD_SIZE, record.remaining());
+            io.writeRecord(position, record);
+            io.commit();
+        }
+
+        assertEquals(7, Files.readAllBytes(image)[afterRecord]);
+    }
 }

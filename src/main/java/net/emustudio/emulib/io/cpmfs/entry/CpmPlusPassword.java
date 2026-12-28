@@ -84,7 +84,7 @@ public class CpmPlusPassword implements CpmEntry {
     }
 
     /**
-     * Parses a password entry. The status is not checked.
+     * Parses a password entry. The status is not checked. Bit 7 of the name bytes is cleared, as in names of files.
      *
      * @param entry 32 bytes of a directory entry, read from the current position
      * @return the password entry
@@ -94,6 +94,9 @@ public class CpmPlusPassword implements CpmEntry {
 
         byte[] fileNameBytes = new byte[11];
         entry.get(fileNameBytes);
+        for (int i = 0; i < fileNameBytes.length; i++) {
+            fileNameBytes[i] = (byte) (fileNameBytes[i] & 0x7F);
+        }
 
         String fileNameExt = new String(fileNameBytes);
         String fileName = fileNameExt.substring(0, 8);

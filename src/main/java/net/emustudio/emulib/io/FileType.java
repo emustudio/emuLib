@@ -55,7 +55,8 @@ public final class FileType {
     }
 
     /**
-     * Replaces file extension of given types (or appends new extension if the path has none of them).
+     * Replaces file extension of given types (or appends new extension if the path has none of them). Letter case of the
+     * extension is ignored.
      *
      * @param path         file path
      * @param types        known file types
@@ -66,7 +67,8 @@ public final class FileType {
         String fileName = path.toString();
         for (FileType type : types) {
             for (String extension : type.extensions) {
-                if (fileName.endsWith("." + extension)) {
+                String suffix = "." + extension;
+                if (fileName.regionMatches(true, fileName.length() - suffix.length(), suffix, 0, suffix.length())) {
                     return Path.of(fileName.substring(0, fileName.length() - extension.length()) + newExtension);
                 }
             }
