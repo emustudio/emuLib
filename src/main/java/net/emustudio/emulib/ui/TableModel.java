@@ -55,6 +55,28 @@ public interface TableModel {
     }
 
     /**
+     * Tells whether a column contains numbers. They are aligned to the right.
+     *
+     * @param column column
+     * @return true if texts should be aligned to the right
+     */
+    default boolean isNumeric(int column) {
+        return false;
+    }
+
+    /**
+     * Returns an explanation of a cell. A graphical window shows it when the mouse stops over the cell, a terminal when the
+     * cell is selected.
+     *
+     * @param row    row
+     * @param column column
+     * @return explanation; empty for none
+     */
+    default String getTooltip(int row, int column) {
+        return "";
+    }
+
+    /**
      * Returns the style of a cell.
      *
      * @param row    row

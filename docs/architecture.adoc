@@ -62,7 +62,8 @@ plugins --> helpers : use
   watches and the status panel.
 
 | `ui`
-| Windows, widgets, keys and dialogs, as interfaces without Swing and AWT.
+| Windows, widgets, keys and dialogs, as interfaces without Swing and AWT. `GUI` makes all of them, for plugins and for
+  the windows of emuStudio itself.
 
 | `io`
 | File types, Intel HEX, loading of files, tapes; `audio` plays and records sound, `recording` records video and `cpmfs`

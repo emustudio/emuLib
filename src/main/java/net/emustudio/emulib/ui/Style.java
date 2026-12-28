@@ -15,6 +15,10 @@ public enum Style {
      */
     MUTED,
     /**
+     * Something the user should know about, but which is not a problem.
+     */
+    WARNING,
+    /**
      * A problem.
      */
     ERROR,

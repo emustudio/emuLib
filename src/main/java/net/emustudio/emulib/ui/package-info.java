@@ -1,8 +1,11 @@
 /* SPDX-FileCopyrightText: 2006-2026 Peter Jakubčo
    SPDX-License-Identifier: GPL-3.0-or-later */
 /**
- * User interface of plugins. A plugin describes its window once; emuStudio draws it in a graphical window or as a
+ * User interface of plugins and emuStudio. A window is described once; emuStudio draws it in a graphical window or as a
  * full-screen text interface in a terminal. No type of this package depends on Swing, AWT or another toolkit.
+ * <p>
+ * Everything starts with {@link net.emustudio.emulib.ui.GUI}, which makes windows, dialogs and panels. They are
+ * containers and make all other widgets.
  *
  * <h2>Threads</h2>
  * Callbacks, table models and {@code showGUI()} of a plugin run on one thread, called the UI thread. They must be fast,

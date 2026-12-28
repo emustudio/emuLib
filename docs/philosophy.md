@@ -360,12 +360,13 @@ interface DeviceContext<T> extends Context {
 ## 9. GUI
 
 - No Swing or AWT types. emuStudio renders Swing in GUI mode and a full-screen text UI in CLI mode.
-- `GUI.window(title)` creates a window; every other widget is created by its container.
+- `GUI` makes the roots: `window(title)`, `dialog(title)` and `panel()`. Every other widget is created by its container. The windows of emuStudio itself use the same API.
+- `GUI.dialog(title)`: other windows cannot be used while it is open, and `show()` returns after it is closed. `GUI.panel()` belongs to no window; it is for the main window of emuStudio.
 - Containers: `Window`, `Panel`, `Section`, `Tabs`, `Split`, `Toolbar`.
-- Controls: `Label`, `Lamp`, `Button`, `Toggle`, `Choice`, `TextField`, `NumberField`, `Slider`, `Progress`, `TextArea`.
+- Controls: `Label`, `Image`, `Lamp`, `Button`, `Toggle`, `Choice`, `TextField`, `ComboField`, `NumberField`, `Slider`, `Progress`, `TextArea`.
 - Data: `Table` (with a `TableModel`), `ListBox`. Screens: `TextScreen`, `PixelScreen`.
 - `PixelScreen` in CLI mode: `UnsupportedOperationException`; check `getRunMode().isGui()`.
-- Layout by structure (`row`, `column`, `grid`, and `grow()` for the widget which takes free space); styles `BOLD`, `MUTED`, `ERROR`, `HIGHLIGHT`, `MONOSPACE`.
+- Layout by structure (`row`, `column`, `grid`, `scroll`, `stack` for pages in one place, and `grow()` for the widget which takes free space); styles `BOLD`, `MUTED`, `WARNING`, `ERROR`, `HIGHLIGHT`, `MONOSPACE`.
 - An `on...` method sets the only callback of its kind, and reports only actions of the user, not changes made by the plugin.
 - `Key` and `KeyEvent` (press and release), delivered only to the focused window or screen. CLI mode generates the release.
 - Widgets may be updated from any thread; drawing is limited to 60 times a second. Callbacks, table models and `showGUI()` run on the UI thread.

@@ -3,7 +3,7 @@
 package net.emustudio.emulib.ui;
 
 /**
- * A window of a plugin. Windows of a plugin do not block each other or emuStudio.
+ * A window. Windows do not block each other, except for {@link GUI#dialog(String) dialogs}.
  * <p>
  * When the window closes, its resources are disposed, but the description stays: widgets keep their values, they can be
  * changed, and {@link #show()} opens the window again with the current content. emuStudio closes the windows of a plugin
@@ -12,7 +12,8 @@ package net.emustudio.emulib.ui;
 public interface Window extends Container<Window> {
 
     /**
-     * Opens the window. If it is already open, it is brought to the front.
+     * Opens the window. If it is already open, it is brought to the front. A {@link GUI#dialog(String) dialog} waits here
+     * until it is closed.
      */
     void show();
 
@@ -35,6 +36,15 @@ public interface Window extends Container<Window> {
      * @return this
      */
     Window title(String title);
+
+    /**
+     * Allows or forbids the user to close the window. {@link #close()} works in both cases. The user can close a window at
+     * first.
+     *
+     * @param closable true if the user can close it
+     * @return this
+     */
+    Window closable(boolean closable);
 
     /**
      * Sets a clean-up, e.g. stopping of an update. It is called after every closing, no matter whether the user or the

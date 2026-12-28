@@ -2,6 +2,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.ui;
 
+import java.net.URL;
 import java.util.List;
 
 /**
@@ -21,6 +22,15 @@ public interface Container<C extends Container<C>> extends Widget<C> {
     Panel row();
 
     /**
+     * Adds a panel with widgets next to each other, which has a label. The label is aligned with labels of other widgets,
+     * so the row looks like one control; for example a text field with a button.
+     *
+     * @param label label; can be empty
+     * @return new panel
+     */
+    Panel row(String label);
+
+    /**
      * Adds a panel with widgets below each other.
      *
      * @return new panel
@@ -35,6 +45,21 @@ public interface Container<C extends Container<C>> extends Widget<C> {
      * @throws IllegalArgumentException if the number is lower than 1
      */
     Panel grid(int columns);
+
+    /**
+     * Adds a panel with widgets below each other, which scrolls if they do not fit. It should {@link Widget#grow() grow}.
+     *
+     * @return new panel
+     */
+    Panel scroll();
+
+    /**
+     * Adds a panel for widgets which share one place, e.g. pages of settings. Show one of them and hide the others by
+     * {@link Widget#visible(boolean)}. The panel has room for the largest one, so the window keeps its size.
+     *
+     * @return new panel
+     */
+    Panel stack();
 
     /**
      * Adds a section with a title.
@@ -81,6 +106,14 @@ public interface Container<C extends Container<C>> extends Widget<C> {
     Label label(String text);
 
     /**
+     * Adds a picture.
+     *
+     * @param image PNG or GIF image, usually from {@link Class#getResource(String)}. A GIF can be animated.
+     * @return new picture
+     */
+    Image image(URL image);
+
+    /**
      * Adds a lamp, which is off at first.
      *
      * @param label label
@@ -123,6 +156,15 @@ public interface Container<C extends Container<C>> extends Widget<C> {
      * @return new text field, empty at first
      */
     TextField textField(String label);
+
+    /**
+     * Adds a field for one line of text, which also offers some texts.
+     *
+     * @param label label
+     * @param items offered texts; can be empty
+     * @return new field, empty at first
+     */
+    ComboField comboField(String label, List<String> items);
 
     /**
      * Adds a field for a whole number. Its first value is the lowest one.
