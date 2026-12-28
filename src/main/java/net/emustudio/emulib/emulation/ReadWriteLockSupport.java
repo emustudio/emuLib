@@ -32,7 +32,7 @@ public final class ReadWriteLockSupport {
      * @param <T> the result type
      * @return the action result
      */
-    public <T> T lockWrite(Unchecked.CallableWithCanThrow<T> c) {
+    public <T> T lockWrite(Unchecked.CallableWhichCanThrow<T> c) {
         return locked(rwl.writeLock(), c);
     }
 
@@ -52,11 +52,11 @@ public final class ReadWriteLockSupport {
      * @param <T> the result type
      * @return the action result
      */
-    public <T> T lockRead(Unchecked.CallableWithCanThrow<T> c) {
+    public <T> T lockRead(Unchecked.CallableWhichCanThrow<T> c) {
         return locked(rwl.readLock(), c);
     }
 
-    private static <T> T locked(Lock lock, Unchecked.CallableWithCanThrow<T> c) {
+    private static <T> T locked(Lock lock, Unchecked.CallableWhichCanThrow<T> c) {
         lock.lock();
         try {
             return Unchecked.call(c);

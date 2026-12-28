@@ -26,7 +26,7 @@ public final class Unchecked {
      * @param <T> the result type
      * @return the action result
      */
-    public static <T> T call(CallableWithCanThrow<T> c) {
+    public static <T> T call(CallableWhichCanThrow<T> c) {
         try {
             return c.call();
         } catch (Exception e) {
@@ -45,7 +45,7 @@ public final class Unchecked {
         return Unchecked.<RuntimeException, T>sneakyThrow0(e);
     }
 
-    static CallableWithCanThrow<Void> callable(RunnableWhichCanThrow r) {
+    static CallableWhichCanThrow<Void> callable(RunnableWhichCanThrow r) {
         return () -> {
             r.run();
             return null;
@@ -76,7 +76,7 @@ public final class Unchecked {
      * @param <T> the result type
      */
     @FunctionalInterface
-    public interface CallableWithCanThrow<T> {
+    public interface CallableWhichCanThrow<T> {
         /**
          * Calls the action.
          *
