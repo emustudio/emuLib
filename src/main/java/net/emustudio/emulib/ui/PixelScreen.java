@@ -42,9 +42,12 @@ public interface PixelScreen extends Widget<PixelScreen> {
      * @param width  width of the area, at least 1
      * @param height height of the area, at least 1
      * @return this
-     * @throws IllegalArgumentException if a size is lower than 1
+     * @throws IllegalArgumentException      if a size is lower than 1
+     * @throws UnsupportedOperationException if the application is older than this method
      */
-    PixelScreen background(URL image, int x, int y, int width, int height);
+    default PixelScreen background(URL image, int x, int y, int width, int height) {
+        throw new UnsupportedOperationException("The application does not support a background of a pixel screen");
+    }
 
     /**
      * Makes a round knob in the background picture turn. The user drags it up or down, or uses the mouse wheel. Its value
@@ -56,9 +59,12 @@ public interface PixelScreen extends Widget<PixelScreen> {
      * @param radius   radius of the part which turns, at least 1
      * @param onChange called with the new value, also while the knob is turning
      * @return this
-     * @throws IllegalArgumentException if the radius is lower than 1
+     * @throws IllegalArgumentException      if the radius is lower than 1
+     * @throws UnsupportedOperationException if the application is older than this method
      */
-    PixelScreen knob(String name, int x, int y, int radius, IntConsumer onChange);
+    default PixelScreen knob(String name, int x, int y, int radius, IntConsumer onChange) {
+        throw new UnsupportedOperationException("The application does not support knobs of a pixel screen");
+    }
 
     /**
      * Makes a round switch in the background picture turn on and off by a click. The picture shows it turned on.
@@ -69,9 +75,12 @@ public interface PixelScreen extends Widget<PixelScreen> {
      * @param radius   radius of the part which turns, at least 1
      * @param onChange called with true if the switch was turned on, false if off
      * @return this
-     * @throws IllegalArgumentException if the radius is lower than 1
+     * @throws IllegalArgumentException      if the radius is lower than 1
+     * @throws UnsupportedOperationException if the application is older than this method
      */
-    PixelScreen knobSwitch(String name, int x, int y, int radius, Consumer<Boolean> onChange);
+    default PixelScreen knobSwitch(String name, int x, int y, int radius, Consumer<Boolean> onChange) {
+        throw new UnsupportedOperationException("The application does not support switches of a pixel screen");
+    }
 
     /**
      * Turns a round lamp in the background picture on or off. The picture shows it turned on.
@@ -81,9 +90,12 @@ public interface PixelScreen extends Widget<PixelScreen> {
      * @param radius radius of the lamp, at least 1
      * @param on     true if the lamp shines
      * @return this
-     * @throws IllegalArgumentException if the radius is lower than 1
+     * @throws IllegalArgumentException      if the radius is lower than 1
+     * @throws UnsupportedOperationException if the application is older than this method
      */
-    PixelScreen lamp(int x, int y, int radius, boolean on);
+    default PixelScreen lamp(int x, int y, int radius, boolean on) {
+        throw new UnsupportedOperationException("The application does not support lamps of a pixel screen");
+    }
 
     /**
      * Sets a listener of keys, which are pressed when this screen is focused. A click on the screen focuses it.
