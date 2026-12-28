@@ -47,6 +47,18 @@ public interface Window extends Container<Window> {
     Window closable(boolean closable);
 
     /**
+     * Lets the window dock to other windows of the same group. If another window of the group is open, {@link #show()}
+     * puts this one next to it and they move together. The user can undock a window and dock it back.
+     * <p>
+     * The windows can belong to more plugins of the computer. Each of them is still opened and closed on its own. It is
+     * used the next time the window opens. Dialogs do not dock, and a terminal shows the windows as usual.
+     *
+     * @param group name of the group; the same for all windows which dock together
+     * @return this
+     */
+    Window dock(String group);
+
+    /**
      * Sets a clean-up, e.g. stopping of an update. It is called after every closing, no matter whether the user or the
      * plugin closed the window.
      *

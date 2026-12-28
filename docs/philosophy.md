@@ -362,6 +362,7 @@ interface DeviceContext<T> extends Context {
 - No Swing or AWT types. emuStudio renders Swing in GUI mode and a full-screen text UI in CLI mode.
 - `GUI` makes the roots: `window(title)`, `dialog(title)` and `panel()`. Every other widget is created by its container. The windows of emuStudio itself use the same API.
 - `GUI.dialog(title)`: other windows cannot be used while it is open, and `show()` returns after it is closed. In automation, a dialog of a plugin is not opened and `show()` returns at once. `GUI.panel()` belongs to no window; it is for the main window of emuStudio.
+- `Window.dock(group)`: open windows of the same group are next to each other and move together, until the user undocks them. Use it for windows which are watched at once, e.g. tapes of an abstract machine.
 - Containers: `Window`, `Panel`, `Section`, `Tabs`, `Split`, `Toolbar`.
 - Controls: `Label`, `Image`, `Lamp`, `Button`, `Toggle`, `Choice`, `TextField`, `ComboField`, `NumberField`, `Slider`, `Progress`, `TextArea`.
 - Data: `Table` (with a `TableModel`), `ListBox`. Screens: `TextScreen`, `PixelScreen`. `TextScreen.background(...)` puts the text in a picture of the original device.
