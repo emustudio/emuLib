@@ -97,6 +97,23 @@ public interface TextScreen extends Widget<TextScreen> {
     TextScreen font(URL font);
 
     /**
+     * Draws the screen in a picture, e.g. of the case of the original device. The picture with the text is as large as the
+     * place for the screen allows, and keeps its proportions. A terminal shows only the text.
+     * <p>
+     * The text is in the middle of the given area of the picture. If the area is higher than the text, the rows are spread
+     * over it. The area should be large enough for the text, because the text is not made smaller.
+     *
+     * @param image  PNG image, usually from {@link Class#getResource(String)}
+     * @param x      left edge of the area in the picture, in pixels
+     * @param y      upper edge of the area in the picture, in pixels
+     * @param width  width of the area, at least 1
+     * @param height height of the area, at least 1
+     * @return this
+     * @throws IllegalArgumentException if a size is lower than 1
+     */
+    TextScreen background(URL image, int x, int y, int width, int height);
+
+    /**
      * Sets a listener of keys, which are pressed when this screen is focused. A click on the screen focuses it.
      *
      * @param listener listener

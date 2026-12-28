@@ -364,7 +364,7 @@ interface DeviceContext<T> extends Context {
 - `GUI.dialog(title)`: other windows cannot be used while it is open, and `show()` returns after it is closed. In automation, a dialog of a plugin is not opened and `show()` returns at once. `GUI.panel()` belongs to no window; it is for the main window of emuStudio.
 - Containers: `Window`, `Panel`, `Section`, `Tabs`, `Split`, `Toolbar`.
 - Controls: `Label`, `Image`, `Lamp`, `Button`, `Toggle`, `Choice`, `TextField`, `ComboField`, `NumberField`, `Slider`, `Progress`, `TextArea`.
-- Data: `Table` (with a `TableModel`), `ListBox`. Screens: `TextScreen`, `PixelScreen`.
+- Data: `Table` (with a `TableModel`), `ListBox`. Screens: `TextScreen`, `PixelScreen`. `TextScreen.background(...)` puts the text in a picture of the original device.
 - `PixelScreen` in CLI mode: `UnsupportedOperationException`; check `getRunMode().isGui()`.
 - Layout by structure (`row`, `column`, `grid`, `scroll`, `stack` for pages in one place, and `grow()` for the widget which takes free space); styles `BOLD`, `MUTED`, `WARNING`, `ERROR`, `HIGHLIGHT`, `MONOSPACE`.
 - An `on...` method sets the only callback of its kind, and reports only actions of the user, not changes made by the plugin.
