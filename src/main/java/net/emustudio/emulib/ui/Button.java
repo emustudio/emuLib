@@ -33,4 +33,12 @@ public interface Button extends Widget<Button> {
      * @return this
      */
     Button shortcut(Key key);
+
+    /**
+     * Makes this the main button of the window: Enter presses it, unless the focused widget uses Enter itself. A window
+     * should have at most one.
+     *
+     * @return this
+     */
+    Button primary();
 }

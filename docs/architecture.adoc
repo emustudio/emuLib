@@ -62,7 +62,8 @@ plugins --> helpers : use
   watches and the status panel.
 
 | `ui`
-| Windows, widgets, keys and dialogs, as interfaces without Swing and AWT.
+| Windows, widgets, keys and dialogs, as interfaces without Swing and AWT. `GUI` makes all of them, for plugins and for
+  the windows of emuStudio itself.
 
 | `io`
 | File types, Intel HEX, loading of files, tapes; `audio` plays and records sound, `recording` records video and `cpmfs`
@@ -245,6 +246,7 @@ emuStudio can run without any interaction, with a GUI or in a terminal: `Applica
 * Every plugin says in `isAutomationSupported()` if it can work this way. If one of them cannot, emuStudio refuses to start.
 * Input and output of plugins are files or the `Console`. Every plugin gets its own copy of the whole standard input; the
   output is shared.
-* Dialogs do not wait: messages are logged and questions are answered as if the user cancelled them.
+* Dialogs do not wait: messages are logged and questions are answered as if the user cancelled them. Dialogs which plugins
+  make with `GUI.dialog` are not opened.
 * In `GUI_AUTO`, emuStudio opens the windows of all memories and devices which have one.
 * Changes of settings are not saved.

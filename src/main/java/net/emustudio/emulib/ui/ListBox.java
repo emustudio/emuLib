@@ -4,6 +4,7 @@ package net.emustudio.emulib.ui;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -29,6 +30,23 @@ public interface ListBox<T> extends Widget<ListBox<T>> {
      * @return this
      */
     ListBox<T> format(Function<? super T, String> format);
+
+    /**
+     * Sets the look of items.
+     *
+     * @param style returns the styles of an item; empty for a plain look
+     * @return this
+     */
+    ListBox<T> itemStyle(Function<? super T, Set<Style>> style);
+
+    /**
+     * Sets explanations of items. A graphical window shows them when the mouse stops over an item, a terminal when the item
+     * is selected.
+     *
+     * @param tooltip returns the explanation of an item; empty for none
+     * @return this
+     */
+    ListBox<T> itemTooltip(Function<? super T, String> tooltip);
 
     /**
      * Selects an item and scrolls to it.
@@ -61,4 +79,12 @@ public interface ListBox<T> extends Widget<ListBox<T>> {
      * @return this
      */
     ListBox<T> onOpen(Consumer<? super T> action);
+
+    /**
+     * Opens an item by a single click already, like a link.
+     *
+     * @return this
+     * @see #onOpen(Consumer)
+     */
+    ListBox<T> openOnClick();
 }

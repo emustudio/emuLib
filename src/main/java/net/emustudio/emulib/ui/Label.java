@@ -14,4 +14,13 @@ public interface Label extends Widget<Label> {
      * @return this
      */
     Label text(String text);
+
+    /**
+     * Breaks lines which are too long, between words. Lines are not broken at first.
+     *
+     * @param characters the longest line, at least 1
+     * @return this
+     * @throws IllegalArgumentException if the number is lower than 1
+     */
+    Label wrap(int characters);
 }

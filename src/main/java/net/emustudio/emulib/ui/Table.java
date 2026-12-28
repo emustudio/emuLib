@@ -14,6 +14,13 @@ public interface Table extends Widget<Table> {
     void update();
 
     /**
+     * Lets the user select whole rows instead of cells. The column of the selection is then the last used one.
+     *
+     * @return this
+     */
+    Table wholeRows();
+
+    /**
      * Selects a cell and scrolls to it.
      *
      * @param row    row
@@ -22,6 +29,13 @@ public interface Table extends Widget<Table> {
      * @throws IndexOutOfBoundsException if the cell does not exist
      */
     Table select(int row, int column);
+
+    /**
+     * Cancels the selection, so that nothing is selected.
+     *
+     * @return this
+     */
+    Table clearSelection();
 
     /**
      * Returns the row of the selected cell.

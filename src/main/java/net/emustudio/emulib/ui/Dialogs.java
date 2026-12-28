@@ -31,12 +31,30 @@ public interface Dialogs {
     void showInfo(String message, String title);
 
     /**
+     * Shows an information, with a common title.
+     *
+     * @param message message
+     */
+    default void showInfo(String message) {
+        showInfo(message, "Information");
+    }
+
+    /**
      * Shows an error.
      *
      * @param message message, which tells what happened and what the user can do
      * @param title   title
      */
     void showError(String message, String title);
+
+    /**
+     * Shows an error, with a common title.
+     *
+     * @param message message, which tells what happened and what the user can do
+     */
+    default void showError(String message) {
+        showError(message, "Error");
+    }
 
     /**
      * Asks a question with the answers Yes, No and Cancel.
@@ -48,6 +66,16 @@ public interface Dialogs {
     Answer ask(String message, String title);
 
     /**
+     * Asks a question with the answers Yes, No and Cancel, with a common title.
+     *
+     * @param message question
+     * @return answer; {@link Answer#CANCEL} if the user closed the dialog
+     */
+    default Answer ask(String message) {
+        return ask(message, "Confirmation");
+    }
+
+    /**
      * Asks for a text.
      *
      * @param message what to enter
@@ -56,6 +84,17 @@ public interface Dialogs {
      * @return text, which can be empty; no value if the user cancelled the dialog
      */
     Optional<String> readString(String message, String title, String initial);
+
+    /**
+     * Asks for a text. No text is offered.
+     *
+     * @param message what to enter
+     * @param title   title
+     * @return text, which can be empty; no value if the user cancelled the dialog
+     */
+    default Optional<String> readString(String message, String title) {
+        return readString(message, title, "");
+    }
 
     /**
      * Asks for a whole number. The user can write it in every format of
