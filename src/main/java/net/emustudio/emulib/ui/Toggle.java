@@ -6,7 +6,8 @@ import java.net.URL;
 import java.util.function.Consumer;
 
 /**
- * A switch with two states. It looks like a check box, in a {@link Toolbar} like a button which stays pressed.
+ * A switch with two states. It looks like a check box. In a {@link Toolbar}, or if it was added by
+ * {@link Container#toggleButton(String)}, it looks like a button which stays pressed.
  */
 public interface Toggle extends Widget<Toggle> {
 
@@ -26,12 +27,24 @@ public interface Toggle extends Widget<Toggle> {
     boolean isOn();
 
     /**
-     * Sets an icon. It is ignored in a terminal.
+     * Sets an icon. A check box ignores it. The icon is above the text, or instead of it in a toolbar. A terminal does not
+     * show the icon, but the text of a {@link Container#toggleButton(String) toggle button} with an icon is below its box.
      *
      * @param image PNG image, usually from {@link Class#getResource(String)}
      * @return this
      */
-    Toggle icon(URL image);
+    default Toggle icon(URL image) {
+        return icon(image, image);
+    }
+
+    /**
+     * Sets an icon for each state, e.g. a lever which is down or up. Otherwise it is the same as {@link #icon(URL)}.
+     *
+     * @param off PNG image shown when the switch is off
+     * @param on  PNG image shown when the switch is on
+     * @return this
+     */
+    Toggle icon(URL off, URL on);
 
     /**
      * Sets a key which changes the state when the window is focused. The key is shown to the user.
