@@ -544,6 +544,7 @@ public class AbstractCPUTest {
     @Test
     public void testCpuWithoutFrequency() {
         assertThrows(UnsupportedOperationException.class, () -> cpu.setTargetFrequencyKHz(1000));
+        assertThrows(UnsupportedOperationException.class, () -> context.setTargetFrequencyKHz(1000));
         assertTrue(Double.isNaN(context.getTargetFrequencyKHz()));
         assertTrue(Double.isNaN(context.getMeasuredFrequencyKHz()));
         assertFalse(context.isPassedCyclesSupported());
@@ -562,6 +563,20 @@ public class AbstractCPUTest {
         TestCPU nextCpu = new TestCPU.WithFrequency(applicationApi(RunMode.CLI), settings);
         assertEquals(4000, contextOf(nextCpu).getTargetFrequencyKHz(), 0);
         assertTrue(contextOf(nextCpu).isPassedCyclesSupported());
+    }
+
+    @Test
+    public void testFrequencySetByPluginIsNotSaved() {
+        PluginSettings settings = new InMemoryPluginSettings(TestCPU.WithFrequencyChoices.DESCRIPTOR);
+        TestCPU cpu = new TestCPU.WithFrequencyChoices(applicationApi(RunMode.GUI), settings);
+        CPUContext context = contextOf(cpu);
+
+        context.setTargetFrequencyKHz(2000);
+        assertThrows(IllegalArgumentException.class, () -> context.setTargetFrequencyKHz(0));
+        assertThrows(IllegalArgumentException.class, () -> context.setTargetFrequencyKHz(3000));
+
+        assertEquals(2000, context.getTargetFrequencyKHz(), 0);
+        assertEquals(Optional.empty(), settings.getDouble(AbstractCPU.FREQUENCY_SETTING));
     }
 
     @Test

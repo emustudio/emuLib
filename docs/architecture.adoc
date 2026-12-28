@@ -213,7 +213,8 @@ plugins need no widgets for it. The Javadoc of `Debugging` has the grammar and a
 == Speed of the CPU
 
 A CPU has an adjustable speed if it declares the setting `frequency_khz`. emuStudio then shows a field in the CPU panel. A
-new value is used at once and it is saved to the same setting.
+new value is used at once and it is saved to the same setting. A plugin can change the speed too, with
+`CPUContext.setTargetFrequencyKHz`, for example when the program asks for it. Such a change is not saved.
 
 `AbstractCPU` has a `CpuClock`, which slows the CPU down and measures its real frequency. The CPU has to report the number of
 executed cycles. Devices which need time get the cycles from `CPUContext.addPassedCyclesListener`, so they keep pace with

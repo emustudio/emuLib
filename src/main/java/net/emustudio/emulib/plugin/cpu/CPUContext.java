@@ -43,6 +43,16 @@ public interface CPUContext extends Context {
     double getTargetFrequencyKHz();
 
     /**
+     * Changes the speed of the CPU, for example when the program asks a device for it. It takes effect at once, even if the
+     * CPU is running. Unlike a change made by the user, it is not saved to settings.
+     *
+     * @param kHz frequency in kHz; {@link Double#POSITIVE_INFINITY} means unlimited
+     * @throws IllegalArgumentException      if the frequency is not positive, or the CPU does not allow it
+     * @throws UnsupportedOperationException if the speed of the CPU cannot be set, see {@link #getTargetFrequencyKHz()}
+     */
+    void setTargetFrequencyKHz(double kHz);
+
+    /**
      * Returns the speed which the CPU really has.
      *
      * @return frequency in kHz, or NaN if it is not known, for example because the CPU is not running

@@ -37,6 +37,11 @@ public abstract class AbstractCPUContext implements CPUContext {
     }
 
     @Override
+    public void setTargetFrequencyKHz(double kHz) {
+        cpu.setUnsavedFrequencyKHz(kHz);
+    }
+
+    @Override
     public double getMeasuredFrequencyKHz() {
         return cpu.getMeasuredFrequencyKHz();
     }
