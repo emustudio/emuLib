@@ -193,8 +193,9 @@ public class DocumentationExamplesTest {
         return api;
     }
 
+    // As in emuStudio, a context is found only by the type it was registered with
     private <T> T context(Class<T> type) {
-        return contexts.values().stream().filter(type::isInstance).map(type::cast).findFirst().orElseThrow();
+        return type.cast(Optional.ofNullable(contexts.get(type)).orElseThrow());
     }
 
     private final class Contexts implements ContextPool {
