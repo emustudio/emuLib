@@ -172,6 +172,7 @@ interface Annotations {
     boolean contains(int address, Kind kind);        // hot path
     List<Annotation> get(int address);
     List<Annotation> get(int start, int end);
+    OptionalInt getColor(Annotation annotation);     // 0xRRGGBB, as emuStudio marks it
 
     void addListener(AnnotationListener listener);
     void removeListener(AnnotationListener listener);
@@ -365,7 +366,7 @@ interface DeviceContext<T> extends Context {
 - `Window.dock(group)`: open windows of the same group are next to each other and move together, until the user undocks them. Use it for windows which are watched at once, e.g. tapes of an abstract machine.
 - Containers: `Window`, `Panel`, `Section`, `Tabs`, `Split`, `Toolbar`.
 - Controls: `Label`, `Image`, `Lamp`, `Button`, `Toggle`, `Choice`, `TextField`, `ComboField`, `NumberField`, `Slider`, `Progress`, `TextArea`.
-- Data: `Table` (with a `TableModel`), `ListBox`. Screens: `TextScreen`, `PixelScreen`. `TextScreen.background(...)` puts the text in a picture of the original device.
+- Data: `Table` (with a `TableModel`; `getMarks` tints a cell with colors of its annotations), `ListBox`. Screens: `TextScreen`, `PixelScreen`. `TextScreen.background(...)` puts the text in a picture of the original device.
 - A panel can look like the original device: `Panel.colors/margin/gap`, `Lamp.images`, and `toggleButton` with an icon for each state. Use it only for that; other windows follow the theme.
 - `PixelScreen` in CLI mode: `UnsupportedOperationException`; check `getRunMode().isGui()`.
 - Layout by structure (`row`, `column`, `grid`, `scroll`, `tiles` for equally large places, `stack` for pages in one place, and `grow()` for the widget which takes free space); styles `BOLD`, `MUTED`, `WARNING`, `ERROR`, `HIGHLIGHT`, `MONOSPACE`.
