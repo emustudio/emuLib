@@ -75,6 +75,19 @@ public final class CompilerMessage {
         return Optional.ofNullable(position);
     }
 
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof CompilerMessage)) return false;
+        CompilerMessage that = (CompilerMessage) o;
+        return type == that.type && text.equals(that.text) && Objects.equals(position, that.position);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(type, text, position);
+    }
+
     /**
      * Returns the message for the user.
      *

@@ -66,8 +66,8 @@ plugins --> helpers : use
   the windows of emuStudio itself.
 
 | `io`
-| File types, Intel HEX, loading of files, tapes; `audio` plays and records sound, `recording` records video and `cpmfs`
-  works with CP/M disk images.
+| File types, Intel HEX, loading of files, playing and writing of tapes; `audio` plays and records sound, `recording`
+  records video and `cpmfs` works with CP/M disk images.
 
 | `number`
 | `Numbers` parses and formats numbers for emuStudio, plugins and generated decoders alike. `Bits` works with bit fields.
