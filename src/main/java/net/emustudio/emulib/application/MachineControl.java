@@ -80,14 +80,28 @@ public interface MachineControl {
     CompletableFuture<Void> stop();
 
     /**
-     * Resets the CPU, the memory and all devices. A running CPU is stopped first. The computer is then paused.
+     * Sets the address where the CPU starts after the next {@link #reset()} and all later ones. Until then, nothing
+     * changes. A memory calls it when the user loads a memory image which has an entry point. A
+     * {@link net.emustudio.emulib.plugin.compiler.ProgramLoader} does not need it, because emuStudio uses the entry point
+     * of the compiled program.
+     * <p>
+     * It is not a command, so it takes effect at once and does not go to the queue. The last call wins.
+     *
+     * @param address address of the first instruction, in the address space of the CPU; it is 0 at first
+     */
+    void setProgramStart(int address);
+
+    /**
+     * Resets the CPU, the memory and all devices. A running CPU is stopped first. The computer is then paused, and it will
+     * start at the address given to {@link #setProgramStart(int)}.
      *
      * @return future which completes after the reset
      */
     CompletableFuture<Void> reset();
 
     /**
-     * Resets only the CPU. A running CPU is stopped first. The computer is then paused.
+     * Resets only the CPU. A running CPU is stopped first. The computer is then paused. The address is used only once; it
+     * does not change where {@link #reset()} starts the CPU.
      *
      * @param address address of the first instruction
      * @return future which completes after the reset

@@ -181,7 +181,8 @@ app -> loader : load(program)
 
 * The extension of the output file selects its format.
 * Loading does not reset the computer and it can overwrite older programs. After a memory has loaded a program, the next reset
-  starts the CPU at the entry point of the program.
+  starts the CPU at the entry point of the program. A memory which loads an image by itself, e.g. from its window, sets the
+  address with `MachineControl.setProgramStart`.
 * Annotations of the previous compilation are replaced. If the compilation fails, they are removed.
 * Lines of source code begin with 1, columns begin with 0, as in ANTLR.
 
