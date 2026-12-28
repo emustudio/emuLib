@@ -40,6 +40,22 @@ public interface Toolbar extends Widget<Toolbar> {
     <T> Choice<T> choice(String label, List<T> items);
 
     /**
+     * Adds a slider. A graphical window shows it as a button which opens a vertical slider with the text and the value;
+     * the value of a slider from 0 to 100 is shown in percent. If it gets an {@link Slider#icon(java.net.URL) icon}, the
+     * text of the button is shown only as a tooltip. A terminal shows the slider directly in the toolbar.
+     *
+     * @param text text of the slider; must not be empty
+     * @param min  the lowest value, which is selected at first
+     * @param max  the highest value
+     * @return new slider
+     * @throws IllegalArgumentException      if the text is empty, or the lowest value is greater than the highest
+     * @throws UnsupportedOperationException if the application is older than this method
+     */
+    default Slider slider(String text, int min, int max) {
+        throw new UnsupportedOperationException("The application does not support sliders in a toolbar");
+    }
+
+    /**
      * Adds a text.
      *
      * @param text text
