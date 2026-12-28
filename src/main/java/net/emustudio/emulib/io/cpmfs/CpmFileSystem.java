@@ -67,7 +67,10 @@ public class CpmFileSystem {
     // A logical extent always covers 16 KiB, whatever the block size
     private static final int RECORDS_PER_LOGICAL_EXTENT = 16 * 1024 / RECORD_SIZE;
 
-    private final static Format format = DateTimeFormatter.ofPattern("dd-MMM-yy HH.mma").toFormat();
+    // EX has 5 bits of the extent number and S2 has 6, so a file has at most 32 MiB
+    private static final int MAX_EXTENT_NUMBER = 0x7FF;
+
+    private final static Format format = DateTimeFormatter.ofPattern("dd-MMM-yy hh.mma").toFormat();
 
     /**
      * CP/M format of the image.
@@ -92,9 +95,10 @@ public class CpmFileSystem {
         this.maxBlocksPerExtent = Math.min(cpmFormat.blockPointersCount, recordsPerExtent / cpmFormat.recordsPerBlock);
     }
 
-    // Adds the used part of a record. A byte count of 0 means the whole record.
+    // Adds the used part of a record. A byte count of 0 means the whole record. It is negative if an entry has more unused
+    // bytes than a record can have.
     private static void getContent(ByteBuffer buffer, int byteCount, List<byte[]> result) {
-        byte[] b = new byte[Math.min(byteCount == 0 ? RECORD_SIZE : byteCount, buffer.remaining())];
+        byte[] b = new byte[Math.min(byteCount <= 0 ? RECORD_SIZE : byteCount, buffer.remaining())];
         buffer.get(b);
         result.add(b);
     }
@@ -145,8 +149,7 @@ public class CpmFileSystem {
      * @return the label and its settings as text, or an empty string if the disk has no label
      */
     public String getLabel() {
-        return readDirectoryBlocks()
-                .flatMap(i -> i.v.flatMap(this::getEntries))
+        return directoryEntries()
                 .filter(entry -> (CpmEntry.getStatus(entry) & 0xFF) == STATUS_LABEL)
                 .map(entry -> CpmPlusDiscLabel.fromEntry(entry).toString())
                 .findAny().orElse("");
@@ -297,8 +300,8 @@ public class CpmFileSystem {
      *
      * @param fileName file name with up to 8 characters, optionally followed by a dot and up to 3 characters
      * @param content  file content
-     * @throws IOException              if a file with the name exists in any user area, if the disk or directory is
-     *                                  full, or if the image cannot be written
+     * @throws IOException              if a file with the name exists in any user area, if the content is longer than
+     *                                  32 MiB, if the disk or directory is full, or if the image cannot be written
      * @throws IllegalArgumentException if the name is not valid, see {@link CpmFile#checkFileName(String)}
      * @see #writeUserZeroFile(String, byte[])
      */
@@ -312,8 +315,8 @@ public class CpmFileSystem {
      *
      * @param fileName file name with up to 8 characters, optionally followed by a dot and up to 3 characters
      * @param content  file content
-     * @throws IOException              if the file exists in user area 0, if the disk or directory is full, or if the
-     *                                  image cannot be written
+     * @throws IOException              if the file exists in user area 0, if the content is longer than 32 MiB, if the
+     *                                  disk or directory is full, or if the image cannot be written
      * @throws IllegalArgumentException if the name is not valid, see {@link CpmFile#checkFileName(String)}
      */
     public void writeUserZeroFile(String fileName, byte[] content) throws IOException {
@@ -380,7 +383,7 @@ public class CpmFileSystem {
     }
 
     /**
-     * Writes a new file: the name and free directory entries are checked first, then data blocks are written, then
+     * Writes a new file: the name, size and free directory entries are checked first, then data blocks are written, then
      * the directory entries that point to them. If the operation fails part way, no directory entry points to the
      * new blocks, so they stay free.
      */
@@ -391,6 +394,10 @@ public class CpmFileSystem {
 
         List<List<ByteBuffer>> contentInBlocks = splitToBlocks(content);
         List<List<List<ByteBuffer>>> contentInExtents = splitToExtents(contentInBlocks);
+        int lastEntry = contentInExtents.size() - 1;
+        if (getExtentNumber(lastEntry, countRecords(contentInExtents.get(lastEntry))) > MAX_EXTENT_NUMBER) {
+            throw new IOException("File cpm://" + fileName + " is too big for CP/M");
+        }
         long freeExtents = findFreeDataExtents()
                 .flatMap(block -> block.v)
                 .flatMap(sector -> sector.v)
@@ -457,7 +464,6 @@ public class CpmFileSystem {
         I<Stream<Integer>> freeExtentsSector = freeExtentsSectors.next();
         Iterator<Integer> freeExtents = freeExtentsSector.v.iterator();
 
-        int extentIndex = 0;
         for (int i = 0; i < bp.size(); i++) {
             List<List<ByteBuffer>> blocksPerExtent = contentInExtents.get(i);
             List<Byte> bpPerExtent = bp.get(i);
@@ -476,13 +482,9 @@ public class CpmFileSystem {
 
             int freeExtentIndex = freeExtents.next(); // extent index in sector
 
-            int totalRecords = 0;
-            for (List<ByteBuffer> blk : blocksPerExtent) {
-                totalRecords += blk.size();
-            }
-            int lastLogicalExtent = (totalRecords - 1) / RECORDS_PER_LOGICAL_EXTENT;
-            int extentNumber = extentIndex++ * (cpmFormat.dpb.exm + 1) + lastLogicalExtent;
-            byte rc = (byte) (totalRecords - lastLogicalExtent * RECORDS_PER_LOGICAL_EXTENT);
+            int totalRecords = countRecords(blocksPerExtent);
+            int extentNumber = getExtentNumber(i, totalRecords);
+            byte rc = (byte) (totalRecords - getLastLogicalExtent(totalRecords) * RECORDS_PER_LOGICAL_EXTENT);
             int lastRecordSize = 0;
             if (totalRecords > 0) {
                 List<ByteBuffer> lastBlock = blocksPerExtent.get(blocksPerExtent.size() - 1);
@@ -509,6 +511,19 @@ public class CpmFileSystem {
 
             driveIO.writeBlock(freeExtentsBlock.index, directoryBlock); // no caching, never mind..
         }
+    }
+
+    private static int countRecords(List<List<ByteBuffer>> blocks) {
+        return blocks.stream().mapToInt(List::size).sum();
+    }
+
+    // Returns the last logical extent of a directory entry with the given number of records, relative to its first one.
+    private static int getLastLogicalExtent(int records) {
+        return (records - 1) / RECORDS_PER_LOGICAL_EXTENT;
+    }
+
+    private int getExtentNumber(int entryNumber, int records) {
+        return entryNumber * (cpmFormat.dpb.exm + 1) + getLastLogicalExtent(records);
     }
 
     /**
@@ -623,41 +638,42 @@ public class CpmFileSystem {
     private void removeFile(String fileName, IntPredicate matchesStatus) {
         boolean hasTimestamps = (cpmFormat.dateFormat == NATIVE || cpmFormat.dateFormat == NATIVE2);
 
-        readDirectoryBlocks()
-                .map(i -> new I<>(i.index, i.v.map(this::getEntries)))
-                .map(i -> new I<>(i.index, i.v.map(entries -> {
-                    List<ByteBuffer> entryList = entries.collect(Collectors.toList());
-                    boolean[] removedSlots = new boolean[Math.min(3, entryList.size())];
-
-                    for (int j = 0; j < entryList.size(); j++) {
-                        ByteBuffer e = entryList.get(j);
-                        if (!matchesStatus.test(CpmEntry.getStatus(e) & 0xFF)) continue;
-                        CpmFile f = CpmFile.fromEntry(e, cpmFormat.dpb.exm);
-                        if (f.getFileName().equalsIgnoreCase(fileName)) {
-                            entryList.set(j, f.toEntry((byte) STATUS_UNUSED));
-                            if (j < 3) {
-                                removedSlots[j] = true;
-                            }
-                        } else {
-                            e.position(0);
+        // Directory blocks can hold more entries than DRM allows; the rest are ignored.
+        int entriesLeft = cpmFormat.dpb.drm + 1;
+        Iterator<I<Stream<ByteBuffer>>> blocks = readDirectoryBlocks().iterator();
+        while (blocks.hasNext()) {
+            I<Stream<ByteBuffer>> block = blocks.next();
+            List<ByteBuffer> records = new ArrayList<>();
+            boolean changed = false;
+            for (ByteBuffer record : block.v.collect(Collectors.toList())) {
+                List<ByteBuffer> entries = getEntries(record).collect(Collectors.toList());
+                boolean[] removedSlots = new boolean[3];
+                for (int i = 0; i < Math.min(entriesLeft, entries.size()); i++) {
+                    ByteBuffer entry = entries.get(i);
+                    if (!matchesStatus.test(CpmEntry.getStatus(entry) & 0xFF)) continue;
+                    CpmFile file = CpmFile.fromEntry(entry.duplicate(), cpmFormat.dpb.exm);
+                    if (file.getFileName().equalsIgnoreCase(fileName)) {
+                        entry.put(0, (byte) STATUS_UNUSED);
+                        changed = true;
+                        if (i < removedSlots.length) {
+                            removedSlots[i] = true;
                         }
                     }
-
-                    // Clear SFCB timestamp slots for removed entries
-                    if (hasTimestamps && entryList.size() == ENTRIES_PER_RECORD) {
-                        clearTimestampSlots(entryList, removedSlots);
-                    }
-
-                    return entryList.stream();
-                })))
-                .map(i -> new I<>(i.index, i.v.map(this::toRecord)))
-                .forEach(i -> {
-                    try {
-                        driveIO.writeBlock(i.index, i.v.collect(Collectors.toList()));
-                    } catch (IOException e) {
-                        throw new RuntimeException(e);
-                    }
-                });
+                }
+                entriesLeft = Math.max(0, entriesLeft - entries.size());
+                if (hasTimestamps) {
+                    clearTimestampSlots(entries, removedSlots);
+                }
+                records.add(toRecord(entries.stream()));
+            }
+            if (changed) {
+                try {
+                    driveIO.writeBlock(block.index, records);
+                } catch (IOException e) {
+                    throw new RuntimeException(e);
+                }
+            }
+        }
     }
 
     /**

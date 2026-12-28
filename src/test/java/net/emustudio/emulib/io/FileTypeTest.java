@@ -26,6 +26,8 @@ public class FileTypeTest {
     public void testReplaceExtension() {
         assertEquals(Path.of("dir/program.hex"), FileType.replaceExtension(Path.of("dir/program.asm"), List.of(asm), "hex"));
         assertEquals(Path.of("program.hex"), FileType.replaceExtension(Path.of("program.s"), List.of(asm), "hex"));
+        assertEquals(Path.of("dir.asm/program.hex"), FileType.replaceExtension(Path.of("dir.asm/program.ASM"), List.of(asm), "hex"));
+        assertEquals(Path.of("s.hex"), FileType.replaceExtension(Path.of("s"), List.of(asm), "hex"));
         assertEquals(Path.of("program.txt.hex"), FileType.replaceExtension(Path.of("program.txt"), List.of(asm), "hex"));
     }
 

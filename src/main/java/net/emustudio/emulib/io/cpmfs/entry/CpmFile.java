@@ -382,6 +382,6 @@ public class CpmFile implements CpmEntry {
 
     @Override
     public String toString() {
-        return getLongHeader() + toLongString();
+        return getLongHeader() + "\n" + toLongString();
     }
 }

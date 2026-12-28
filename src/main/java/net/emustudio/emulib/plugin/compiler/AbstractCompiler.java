@@ -75,7 +75,7 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
         try {
             notifyListeners(CompilerListener::onStart);
             info(getDescriptor().getTitle() + ", version " + getDescriptor().getVersion());
-            tryCompile(source, output);
+            attempt(() -> compileFile(source, output));
             finish(current);
         } finally {
             compilation = null;
@@ -102,6 +102,7 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
      * @param <P>     type of the payload
      */
     protected final <P> void publish(DefaultCompilerContext<P> context, CompiledProgram<P> program) {
+        Objects.requireNonNull(context);
         Objects.requireNonNull(program);
         Compilation current = getCompilation();
         current.publications.add(() -> context.setCompiledProgram(program));
@@ -178,13 +179,18 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
         report(new CompilerMessage(CompilerMessage.Type.INFO, message, null));
     }
 
-    private void tryCompile(Path source, Path output) {
+    private void compileFile(Path source, Path output) throws IOException {
+        if (getOutputFileTypes().stream().noneMatch(type -> type.matches(output))) {
+            error("Unknown type of the output file: " + output, null);
+            return;
+        }
+        compileInternal(source, output);
+    }
+
+    // Does a part of a compilation. Its failure is an error of the compilation.
+    private void attempt(Action action) {
         try {
-            if (getOutputFileTypes().stream().noneMatch(type -> type.matches(output))) {
-                error("Unknown type of the output file: " + output, null);
-                return;
-            }
-            compileInternal(source, output);
+            action.run();
         } catch (CompileException e) {
             error(e.getMessage(), e.getPosition().orElse(null));
         } catch (IOException e) {
@@ -201,17 +207,30 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
         }
     }
 
+    // Replaces the result of the previous compilation. If the new result cannot be published, the compilation fails and
+    // leaves nothing behind.
     private void finish(Compilation current) {
-        Annotations annotations = applicationApi.getAnnotations();
-        annotations.removeAll();
+        attempt(this::removeResult);
+        if (current.failed) {
+            return;
+        }
+        attempt(() -> publishResult(current));
+        if (current.failed) {
+            attempt(this::removeResult);
+        }
+    }
+
+    private void removeResult() {
         contextsWithProgram.forEach(context -> context.setCompiledProgram(null));
         contextsWithProgram.clear();
+        applicationApi.getAnnotations().removeAll();
+    }
 
-        if (!current.failed) {
-            current.annotations.forEach(annotation -> annotation.accept(annotations));
-            current.publications.forEach(Runnable::run);
-            contextsWithProgram.addAll(current.contexts);
-        }
+    private void publishResult(Compilation current) {
+        Annotations annotations = applicationApi.getAnnotations();
+        contextsWithProgram.addAll(current.contexts);
+        current.annotations.forEach(annotation -> annotation.accept(annotations));
+        current.publications.forEach(Runnable::run);
     }
 
     private Compilation getCompilation() {
@@ -229,6 +248,10 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
                 LOGGER.error("Compiler listener failed", e);
             }
         }
+    }
+
+    private interface Action {
+        void run() throws IOException;
     }
 
     private static final class Compilation {

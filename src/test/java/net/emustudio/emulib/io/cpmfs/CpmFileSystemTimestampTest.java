@@ -260,4 +260,19 @@ public class CpmFileSystemTimestampTest {
         assertTrue(fs.exists("NEW.TXT"));
         assertEquals("D.TXT", fs.readFile("D.TXT"));
     }
+
+    @Test
+    public void testDatesHave12HourClock() throws IOException {
+        openFs().writeFile("F1.TXT", "one");
+        writeImageByte(FIRST_SFCB_C1_MINUTE, (byte) 0x30);
+        byte[] hours = {0x00, 0x09, 0x12, 0x14};
+        String[] expected = {" 12.30", " 09.30", " 12.30", " 02.30"};
+        for (int i = 0; i < hours.length; i++) {
+            writeImageByte(FIRST_SFCB_C1_HOUR, hours[i]);
+
+            String created = openFs().listNativeDates().get(0).split("\\|")[0];
+
+            assertTrue(created, created.contains(expected[i]));
+        }
+    }
 }

@@ -221,4 +221,11 @@ public class CpmFileTest {
 
         assertEquals("A*B.TXT", CpmFile.fromEntry(entry, (byte) 0).getFileName());
     }
+
+    @Test
+    public void testToStringHasRowBelowHeader() {
+        CpmFile file = new CpmFile((byte) 0, "ABC.TXT", 0, 0, (byte) 0, (byte) 0, (byte) 1, zeroAl());
+
+        assertEquals(CpmFile.getLongHeader() + "\n" + file.toLongString(), file.toString());
+    }
 }

@@ -5,6 +5,7 @@ package net.emustudio.emulib.plugin.compiler;
 import net.emustudio.emulib.application.ApplicationApi;
 import net.emustudio.emulib.application.InMemoryPluginSettings;
 import net.emustudio.emulib.application.annotations.Annotation;
+import net.emustudio.emulib.application.annotations.AnnotationListener;
 import net.emustudio.emulib.application.annotations.Annotations;
 import net.emustudio.emulib.application.annotations.InMemoryAnnotations;
 import net.emustudio.emulib.emulation.Unchecked;
@@ -167,6 +168,76 @@ public class AbstractCompilerTest {
 
         compiler.compilation = (source, output) -> compiler.annotate(0, 1, Annotations.Kind.LABEL, null, POSITION);
         assertFalse(compiler.compile(SOURCE, OUTPUT));
+    }
+
+    @Test
+    public void testResultWhichCannotBePublishedIsError() {
+        compiler.compilation = this::compileSuccessfully;
+        compiler.compile(SOURCE, OUTPUT);
+        events.clear();
+        AnnotationListener failing = new AnnotationListener() {
+            @Override
+            public void added(Annotation annotation) {
+                throw new IllegalStateException("test");
+            }
+
+            @Override
+            public void removed(Annotation annotation) {
+            }
+        };
+        annotations.addListener(failing);
+
+        assertFalse(compiler.compile(SOURCE, OUTPUT));
+
+        assertEquals(List.of("start", "INFO Test compiler, version 1.0.0",
+                "ERROR Unexpected error of the compiler: java.lang.IllegalStateException: test", "finish false"), events);
+        assertEquals(Optional.empty(), context.getCompiledProgram());
+        assertEquals(List.of(), annotationTexts());
+
+        annotations.removeListener(failing);
+        assertTrue(compiler.compile(SOURCE, OUTPUT));
+        assertEquals(List.of("first"), annotationTexts());
+    }
+
+    @Test
+    public void testOldAnnotationsAreRemovedEvenIfTheirListenerFails() {
+        annotations.add(Annotation.ofUser(0, 1, Annotations.Kind.COMMENT, "note of the user"));
+        compiler.compilation = (source, output) -> {
+            compiler.annotate(0, 1, Annotations.Kind.LABEL, "first", POSITION);
+            compiler.annotate(1, 2, Annotations.Kind.LABEL, "second", POSITION);
+            compiler.publish(context, program("code", output));
+        };
+        compiler.compile(SOURCE, OUTPUT);
+        events.clear();
+        annotations.addListener(new AnnotationListener() {
+            @Override
+            public void added(Annotation annotation) {
+            }
+
+            @Override
+            public void removed(Annotation annotation) {
+                throw new IllegalStateException("test");
+            }
+        });
+
+        assertFalse(compiler.compile(SOURCE, OUTPUT));
+
+        assertEquals("finish false", events.get(events.size() - 1));
+        assertEquals(Optional.empty(), context.getCompiledProgram());
+        assertEquals(List.of("note of the user"), annotationTexts());
+    }
+
+    @Test
+    public void testPublishingInNullContextDoesNotBreakNextCompilations() {
+        compiler.compilation = (source, output) -> {
+            compiler.annotate(0, 1, Annotations.Kind.LABEL, "first", POSITION);
+            compiler.publish(null, program("code", output));
+        };
+        assertFalse(compiler.compile(SOURCE, OUTPUT));
+        assertEquals(List.of(), annotationTexts());
+
+        compiler.compilation = this::compileSuccessfully;
+        assertTrue(compiler.compile(SOURCE, OUTPUT));
     }
 
     @Test

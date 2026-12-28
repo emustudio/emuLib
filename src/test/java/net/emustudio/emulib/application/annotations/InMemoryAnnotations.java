@@ -55,11 +55,11 @@ public class InMemoryAnnotations implements Annotations {
 
     @Override
     public void removeAll() {
-        for (Annotation annotation : annotations) {
-            if (annotation.getPluginId().equals(OptionalLong.of(pluginId))) {
-                remove(annotation);
-            }
-        }
+        List<Annotation> removed = annotations.stream()
+                .filter(annotation -> annotation.getPluginId().equals(OptionalLong.of(pluginId)))
+                .collect(Collectors.toList());
+        annotations.removeAll(removed);
+        removed.forEach(annotation -> listeners.forEach(listener -> listener.removed(annotation)));
     }
 
     @Override
