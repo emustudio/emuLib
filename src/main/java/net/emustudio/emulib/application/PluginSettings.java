@@ -19,7 +19,7 @@ import java.util.Optional;
  * their declared types. There are no nested settings; a setting can be a list.
  * <ul>
  *     <li>The user changes settings in the Settings dialog, which emuStudio builds from the descriptor. The changes are
- *     visible to the plugin after a restart.</li>
+ *     visible to the plugin at once, but plugins usually read their settings only when the computer is opened.</li>
  *     <li>A plugin can change its settings, too. The change is visible to the plugin at once, and it is saved. In
  *     {@link RunMode#isAutomation() automation} it is not saved.</li>
  *     <li>emuStudio stores the declared default values when the user adds the plugin to a computer, and when he saves
