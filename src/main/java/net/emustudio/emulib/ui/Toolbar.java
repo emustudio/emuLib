@@ -30,7 +30,8 @@ public interface Toolbar extends Widget<Toolbar> {
     Toggle toggle(String text);
 
     /**
-     * Adds a choice of one item. The first item is selected at first.
+     * Adds a choice of one item. The first item is selected at first. If it gets an {@link Choice#icon(java.net.URL) icon},
+     * a graphical window shows the label only as a tooltip.
      *
      * @param label label; empty for none
      * @param items items; can be empty
