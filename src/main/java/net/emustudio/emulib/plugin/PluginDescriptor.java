@@ -60,6 +60,16 @@ import java.util.zip.ZipEntry;
  *     type: integer
  *     choices: [300, 1200, 9600]    # optional; the only allowed values
  *     default: 9600
+ *     presets:                      # optional; values of other settings filled in with a choice
+ *       "300": {port: 0x12}
+ *   - name: port
+ *     label: Port
+ *     type: integer
+ *     min: 0                        # optional; also max
+ *     max: 0xFF
+ *     format: hex                   # optional; shown as 0x10 instead of 16
+ *     section: Connection with CPU  # optional; title of a group of settings
+ *     default: 0x10
  *   - name: rom_images
  *     label: ROM images
  *     type: list
@@ -69,6 +79,7 @@ import java.util.zip.ZipEntry;
  *     <li>{@link Type}, {@link Category} and {@link PluginSetting.Type} list the values of {@code type},
  *     {@code category} and the type of a setting. They are written in lower case.</li>
  *     <li>For a list, {@code choices} and {@code extensions} apply to each item, and {@code default} is a list.</li>
+ *     <li>{@code min}, {@code max} and {@code format} are for integers and lists of integers.</li>
  *     <li>Dates and times have the ISO 8601 format, such as {@code 1975-01-31T23:59:59}.</li>
  *     <li>The pair of {@code context} and {@code id} must be unique in {@code provides} and in {@code requires}, and
  *     the names of settings must be unique.</li>
@@ -175,6 +186,7 @@ public final class PluginDescriptor {
         this.provides = readUnique(fields, "provides", ContextDescriptor::provided, ContextDescriptor::toString);
         this.requires = readUnique(fields, "requires", ContextDescriptor::required, ContextDescriptor::toString);
         this.settings = readUnique(fields, "settings", PluginSetting::new, PluginSetting::getName);
+        this.settings.forEach(setting -> setting.checkPresets(this.settings));
     }
 
     private static URI readUrl(DescriptorMap fields) {

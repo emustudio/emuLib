@@ -18,6 +18,12 @@ public interface KeyListener {
     boolean keyChanged(KeyEvent event);
 
     /**
+     * Called on the UI thread when the window or the screen gets the focus, so keys will come.
+     */
+    default void focusGained() {
+    }
+
+    /**
      * Called on the UI thread when the window or the screen loses the focus or closes. Releases of the keys held at that
      * moment will not come, so a listener which remembers held keys, e.g. of a keyboard matrix or a joystick, should
      * release them all.

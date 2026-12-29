@@ -158,6 +158,16 @@ public interface Dialogs {
     Optional<Path> openFile(String title, Path directory, List<FileType> types);
 
     /**
+     * Asks for existing files. In the terminal the user can choose only one.
+     *
+     * @param title     title
+     * @param directory directory shown at first; null for the last used one
+     * @param types     offered file types; if empty, all files are offered
+     * @return files; empty if the user cancelled the dialog
+     */
+    List<Path> openFiles(String title, Path directory, List<FileType> types);
+
+    /**
      * Asks where to save a file. If the user writes a name which does not match the selected type, its first extension is
      * added. If the file already exists, the user must confirm that it can be overwritten.
      *

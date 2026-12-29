@@ -122,6 +122,25 @@ final class DescriptorMap {
         return maps;
     }
 
+    Optional<DescriptorMap> getMap(String key) {
+        return get(key).map(value -> new DescriptorMap(value, pathOf(key)));
+    }
+
+    /**
+     * @return keys in the order of the descriptor
+     * @throws IllegalArgumentException if a key is not a text
+     */
+    List<String> getKeys() {
+        List<String> keys = new ArrayList<>();
+        for (Object key : values.keySet()) {
+            if (!(key instanceof String)) {
+                throw invalid(String.valueOf(key), "must be a text; put it in quotes");
+            }
+            keys.add((String) key);
+        }
+        return keys;
+    }
+
     IllegalArgumentException missing(String key) {
         return invalid(key, "is missing");
     }

@@ -23,6 +23,7 @@ public final class KeyEvent {
     private final Key key;
     private final char character;
     private final boolean pressed;
+    private final boolean right;
 
     /**
      * Creates an event.
@@ -32,9 +33,22 @@ public final class KeyEvent {
      * @param pressed   true if the key was pressed, false if it was released
      */
     public KeyEvent(Key key, char character, boolean pressed) {
+        this(key, character, pressed, false);
+    }
+
+    /**
+     * Creates an event.
+     *
+     * @param key       key
+     * @param character character written by the key, or {@link #NO_CHARACTER}
+     * @param pressed   true if the key was pressed, false if it was released
+     * @param right     true if it is the right one of two keys, see {@link #isRight()}
+     */
+    public KeyEvent(Key key, char character, boolean pressed, boolean right) {
         this.key = Objects.requireNonNull(key);
         this.character = character;
         this.pressed = pressed;
+        this.right = right;
     }
 
     /**
@@ -67,8 +81,17 @@ public final class KeyEvent {
         return pressed;
     }
 
+    /**
+     * Tells whether it is the right Shift, Ctrl, Alt or Meta. They have the same {@link Key.Code} as the left ones.
+     *
+     * @return true for the right key; false for the left one, for all other keys, and if the system does not tell it
+     */
+    public boolean isRight() {
+        return right;
+    }
+
     @Override
     public String toString() {
-        return key + (pressed ? " pressed" : " released");
+        return (right ? "Right " : "") + key + (pressed ? " pressed" : " released");
     }
 }

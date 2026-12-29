@@ -54,15 +54,20 @@ import java.util.Map;
  * <ul>
  *     <li>A token which begins with a digit is a number, others are names: {@code 0FFh} is a number, {@code ffh} is a
  *     name.</li>
- *     <li>Calculations use unsigned 64-bit numbers. Division by zero is an error.</li>
+ *     <li>Calculations use 64-bit numbers. They are signed if one of the operands is a signed number, see
+ *     {@link ValueType#signed(int)}, otherwise unsigned: {@code acc < 0} works for a signed {@code acc}. Division by zero
+ *     is an error.</li>
  *     <li>Comparisons, {@code !}, {@code &&} and {@code ||} return 1 or 0; every number except 0 is true.
  *     {@code &&}, {@code ||} and {@code ?:} evaluate only the operands they need.</li>
- *     <li>Texts can be compared with {@code ==} and {@code !=}, and joined with {@code +}, if at least one operand is a
- *     text.</li>
+ *     <li>If a symbol registered by a plugin is a text and a number is needed, the text is read as a signed number:
+ *     {@code r(1) > 10} works if registers are texts. An empty text is 0, another text which is not a number is an
+ *     error.</li>
+ *     <li>{@code ==} and {@code !=} compare numbers, texts, or a text with a number. {@code +} joins texts if one operand
+ *     is a text literal or a built-in text, e.g. {@code "r1=" + r(1)}; texts of plugins alone are added as numbers.</li>
  *     <li>If a function wants a number with fewer bits than the argument has, the higher bits are dropped:
  *     {@code mem(hl + 1)} works for {@code hl = 0xFFFF}.</li>
- *     <li>A number is shown in hexadecimal digits, as many as the widest used symbol needs. Use a formatter for another
- *     form.</li>
+ *     <li>A signed number is shown in decimal digits, another number in hexadecimal digits, as many as the widest used
+ *     symbol needs. Use a formatter for another form.</li>
  * </ul>
  *
  * <h2>Built-in symbols</h2>
@@ -81,14 +86,19 @@ import java.util.Map;
  *     <tr><td>{@code label(a)}</td><td>text of the labels at the address, see {@link Annotations}</td></tr>
  *     <tr><td>{@code comment(a)}</td><td>text of the comments at the address</td></tr>
  *     <tr><td>{@code hex(x, bits)}</td><td>hexadecimal digits of a number</td></tr>
- *     <tr><td>{@code dec(x)}</td><td>decimal unsigned number</td></tr>
- *     <tr><td>{@code sdec(x, bits)}</td><td>decimal signed number</td></tr>
+ *     <tr><td>{@code dec(x)}</td><td>decimal number</td></tr>
+ *     <tr><td>{@code sdec(x, bits)}</td><td>decimal number read as signed, with {@code bits} bits</td></tr>
+ *     <tr><td>{@code oct(x, bits)}</td><td>octal digits of a number</td></tr>
  *     <tr><td>{@code bin(x, bits)}</td><td>binary digits of a number</td></tr>
  *     <tr><td>{@code chr(x)}</td><td>character with the given code</td></tr>
  *     <tr><td>{@code flt(x, bits)}</td><td>floating-point number with 32 or 64 bits</td></tr>
  * </table>
  * The formatters return a text in the same form as {@link net.emustudio.emulib.number.Numbers}. Their parameter
  * {@code bits} is optional; the width of the widest used symbol is used if it is missing.
+ * <p>
+ * If a plugin registers {@code mem(address)} which returns a byte, the application adds functions which read bigger numbers:
+ * {@code mem16} and {@code mem32} in little endian, {@code mem16be} and {@code mem32be} in big endian. A plugin can
+ * register its own function with such a name.
  *
  * <h2>When values are shown</h2>
  * While the CPU is running, the debugger and the watches are not updated. Status entries which use only {@code state} and

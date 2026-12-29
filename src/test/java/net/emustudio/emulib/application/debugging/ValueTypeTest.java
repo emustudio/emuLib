@@ -42,4 +42,13 @@ public class ValueTypeTest {
         assertEquals(Long.MAX_VALUE, ValueType.number(63).truncate(-1));
         assertEquals(-1, ValueType.number(64).truncate(-1));
     }
+
+    @Test
+    public void testSignedNumberKeepsItsSign() {
+        ValueType<Long> type = ValueType.signed(32);
+        assertEquals(-1, type.truncate(0xFFFFFFFFL));
+        assertEquals(1, type.truncate(0x100000001L));
+        assertEquals(Integer.MIN_VALUE, type.truncate(0x80000000L));
+        assertNotEquals(type, ValueType.number(32));
+    }
 }

@@ -22,6 +22,14 @@ public interface StepObserver {
     void beforeStep(int address);
 
     /**
+     * The instruction read a memory cell. Bytes of the instruction itself are not reported.
+     *
+     * @param address address of the cell
+     * @param value   value of the cell
+     */
+    void read(int address, Object value);
+
+    /**
      * The instruction read a value from a device.
      *
      * @param source  what was read, for example {@code port}
