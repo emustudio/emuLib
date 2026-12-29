@@ -2,6 +2,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.ui;
 
+import java.net.URL;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -64,6 +65,17 @@ public interface Choice<T> extends Widget<Choice<T>> {
      * @return selected item; empty only if there is no item which can be selected
      */
     Optional<T> getSelected();
+
+    /**
+     * Sets an icon of a choice in a {@link Toolbar#choice(String, List) toolbar}. A graphical window shows it in front of
+     * the selected item, and the label only as a tooltip. Other choices and a terminal ignore it.
+     *
+     * @param image SVG or PNG image, usually from {@link Class#getResource(String)}
+     * @return this
+     */
+    default Choice<T> icon(URL image) {
+        return this;
+    }
 
     /**
      * Sets a callback for a selection made by the user.
