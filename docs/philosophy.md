@@ -210,9 +210,11 @@ Symbol.function("mem", "Byte at address", ValueType.number(8), List.of(ValueType
 
 Built-ins: `pc`, `addr`, `state`, `freq`, `instr(a)`, `opcode(a)`, `len(a)`, `next(a)`, `label(a)`, `comment(a)`, formatters `hex`, `dec`, `sdec`, `bin`, `chr`, `flt`.
 - `a` defaults to `addr`: the row's address in a debug column, `pc` elsewhere.
-- Values are numbers (`ValueType.number(bits)`) or texts (`ValueType.TEXT`). Number suppliers are `LongSupplier`: fast, no allocation, no side effects.
+- Values are numbers (`ValueType.number(bits)`, `ValueType.signed(bits)`) or texts (`ValueType.TEXT`). Number suppliers are `LongSupplier`: fast, no allocation, no side effects.
 - Names: `[a-z][a-z0-9_]*`, short; lookup ignores case. Duplicates are rejected.
-- Operators as in C including `?:`, on unsigned 64-bit numbers; literals use `Numbers` syntax, `'c'`, `"text"`.
+- Operators as in C including `?:`, on 64-bit numbers, which are unsigned unless an operand is signed; literals use `Numbers` syntax, `'c'`, `"text"`.
+- A text of a plugin is read as a signed decimal number where a number is needed, so `r(1) > 10` works if registers are texts.
+- If `mem(address)` returns a byte, emuStudio adds `mem16`, `mem16be`, `mem32` and `mem32be`, unless a plugin has registered them.
 - Columns and status entries are compiled after all plugins are initialized, so they can use symbols of any plugin. An invalid expression shows its error in place of the value.
 - `evaluate()` works while running, from any thread; the value may be stale. An error becomes the text.
 - While running: debugger and watches are not updated; status entries using only `state` and `freq` refresh about twice a second; other status entries are blank.

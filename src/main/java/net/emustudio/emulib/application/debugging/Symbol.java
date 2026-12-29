@@ -176,7 +176,7 @@ public final class Symbol<T> {
     /**
      * Reads a number value. It does not allocate anything.
      *
-     * @return current value; bits above the width of the type are zero
+     * @return current value, as {@link ValueType#truncate(long)} returns it
      * @throws IllegalStateException if the result is not a number
      */
     public long getNumber() {
@@ -187,7 +187,7 @@ public final class Symbol<T> {
      * Computes a number. emuStudio calls it while it evaluates an expression.
      *
      * @param arguments arguments of the function
-     * @return result; bits above the width of the type are zero
+     * @return result, as {@link ValueType#truncate(long)} returns it
      * @throws IllegalStateException if the result is not a number
      */
     public long getNumber(Arguments arguments) {
@@ -235,7 +235,7 @@ public final class Symbol<T> {
          * Returns a number.
          *
          * @param index index of the argument, from 0
-         * @return number; bits above the width of the parameter are zero
+         * @return number, as {@link ValueType#truncate(long)} of the parameter returns it
          */
         long number(int index);
 
