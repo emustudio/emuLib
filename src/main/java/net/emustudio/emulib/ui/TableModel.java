@@ -112,6 +112,18 @@ public interface TableModel {
     }
 
     /**
+     * Returns texts from which the user chooses the content of an editable cell. The user cannot type another text then.
+     * The chosen text is passed to {@link #setText(int, int, String)}.
+     *
+     * @param row    row
+     * @param column column
+     * @return texts to choose from; empty if the user types the text
+     */
+    default List<String> getChoices(int row, int column) {
+        return List.of();
+    }
+
+    /**
      * Called after the user edited a cell.
      *
      * @param row    row
