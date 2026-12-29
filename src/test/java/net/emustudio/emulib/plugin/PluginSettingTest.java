@@ -147,6 +147,16 @@ public class PluginSettingTest {
     }
 
     @Test
+    public void testChoicesMustBeInRange() {
+        assertEquals(List.of(1L, 100L), parse("type: integer, choices: [1, 100], min: 1, max: 100").getChoices());
+
+        assertInvalid("type: integer, choices: [1, 300], max: 100",
+                "'settings[0].choices[1]' must be at most 100, but is 300");
+        assertInvalid("type: list, itemType: integer, choices: [0x0F, 0x10], min: 0x10, format: hex",
+                "'settings[0].choices[0]' must be at least 0x10, but is 0x0F");
+    }
+
+    @Test
     public void testPresets() {
         String port = "}, {name: port, label: Port, type: integer, max: 0xFF";
         PluginSetting setting = parse("type: string, section: Ports, choices: [a, b], presets: {a: {port: 0x10}}" + port);
@@ -158,6 +168,19 @@ public class PluginSettingTest {
                 "'settings[0].presets.b' is not one of the choices");
         assertInvalid("type: string, choices: [a], presets: {a: {x: 1}}" + port, "is not another setting");
         assertInvalid("type: string, choices: [a], presets: {a: {port: 0x100}}" + port, "must be at most 255");
+    }
+
+    @Test
+    public void testListInPresetCannotBeChanged() {
+        String ports = "}, {name: ports, label: Ports, type: list, itemType: integer";
+        PluginSetting setting = parse("type: string, choices: [a], presets: {a: {ports: [1, 2]}}" + ports);
+
+        List<?> preset = (List<?>) setting.getPreset("a").get("ports");
+        assertThrows(UnsupportedOperationException.class, () -> preset.remove(0));
+        assertEquals(List.of(1, 2), preset);
+
+        assertInvalid("type: string, choices: [a], presets: {a: {ports: [1, null]}}" + ports,
+                "must be of type integer, but is null");
     }
 
     private static void assertDefault(Object expected, String fields) {

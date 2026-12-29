@@ -72,7 +72,7 @@ settings:
 - Keep the `label` of a setting short. Allowed values, defaults and conditions belong to its `description`, which the Settings dialog shows in gray below the label.
 - In a `list`, `choices` and `extensions` apply to each item and `default` is a list.
 - `itemLabels` name positions of a `list`, such as disk drives. The Settings dialog shows a row for each label. A cleared item before a set one is stored as an empty text or path, `false` or `0`; the plugin handles it as a missing item. Lists with `choices`, dates or times cannot have it.
-- Integers can have `min` and `max`, and `format: hex` for ports and addresses. The user can write numbers in every format of `Numbers`; the format tells only how they are shown.
+- Integers can have `min` and `max`, which apply to `choices` too, and `format: hex` for ports and addresses. The user can write numbers in every format of `Numbers`; the format tells only how they are shown.
 - `section: Connection with CPU` puts settings of the same section together, with a button which sets their defaults.
 - `presets` fill in other settings when the user selects a choice, e.g. ports of a known machine: `presets: {spectrum: {select_port: 0xFFFD}}`. They are checked like defaults. The user can still change the values.
 - An entry in `requires` takes the same keys as one in `provides`, plus `optional` (default `false`).

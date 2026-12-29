@@ -209,6 +209,7 @@ public final class PluginSetting {
             throw fields.invalid("min", "must not be greater than max");
         }
         this.hexadecimal = readHexadecimal(fields);
+        checkChoicesInRange(fields);
         this.section = fields.getOptionalText("section").orElse(null);
         this.presets = readPresets(fields);
         this.defaultValue = fields.get("default").map(value -> {
@@ -295,6 +296,19 @@ public final class PluginSetting {
         }
     }
 
+    private void checkChoicesInRange(DescriptorMap fields) {
+        if (itemType != Type.INTEGER) {
+            return;
+        }
+        for (int i = 0; i < choices.size(); i++) {
+            try {
+                checkRange((Long) choices.get(i));
+            } catch (IllegalArgumentException e) {
+                throw fields.invalid("choices[" + i + "]", e.getMessage());
+            }
+        }
+    }
+
     private boolean readHexadecimal(DescriptorMap fields) {
         Optional<String> format = fields.getOptionalText("format");
         if (format.isEmpty()) {
@@ -322,7 +336,9 @@ public final class PluginSetting {
             DescriptorMap values = presets.get().getMap(choice).orElseThrow(() -> presets.get().missing(choice));
             Map<String, Object> preset = new LinkedHashMap<>();
             for (String setting : values.getKeys()) {
-                preset.put(setting, values.get(setting).orElseThrow(() -> values.missing(setting)));
+                Object value = values.get(setting).orElseThrow(() -> values.missing(setting));
+                // List.copyOf would fail on null, which checkPresets reports with a better message
+                preset.put(setting, value instanceof List ? Collections.unmodifiableList((List<?>) value) : value);
             }
             result.put(choice, Collections.unmodifiableMap(preset));
         }
@@ -468,8 +484,8 @@ public final class PluginSetting {
      * fills them in when the user selects the choice; the user can still change them.
      *
      * @param choice one of {@link #getChoices()}
-     * @return values by names of settings, to be converted by {@link #convert(Object)} of those settings; empty if there
-     * are none
+     * @return immutable values by names of settings, to be converted by {@link #convert(Object)} of those settings; empty
+     * if there are none
      */
     public Map<String, Object> getPreset(Object choice) {
         return presets.getOrDefault(String.valueOf(choice), Map.of());
