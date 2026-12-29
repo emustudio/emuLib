@@ -41,10 +41,11 @@ emuStudio makes the Settings dialog from `settings`. A plugin has no settings di
 | `local_time` | `23:59:59` | `getLocalTime`
 | `local_date_time` | `1975-01-31T23:59:59` | `getLocalDateTime`
 | `offset_date_time` | `1975-01-31T23:59:59+01:00` | `getOffsetDateTime`
+| `key` | `Page Up`, a text of `Key.Code`; set by pressing the key | `get(name, Key.Code.class)`
 | `list` | list; `itemType` is any type above | `getList`
 |===
 
-Any setting can have a `default` and `choices`.
+Any setting can have a `default` and `choices`. Integers can have `min`, `max` and `format: hex`. Settings with the same `section` are shown together under that title.
 
 == Memory
 

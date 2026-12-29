@@ -73,6 +73,9 @@ public class KeyTest {
         assertEquals(Key.of('A').withShift(), event.getKey());
         assertEquals('A', event.getCharacter());
         assertTrue(event.isPressed());
+        assertFalse(event.isRight());
         assertEquals("Shift+A pressed", event.toString());
+        assertEquals("Right Shift released",
+                new KeyEvent(Key.of(Key.Code.SHIFT), KeyEvent.NO_CHARACTER, false, true).toString());
     }
 }

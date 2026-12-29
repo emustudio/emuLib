@@ -25,6 +25,15 @@ public interface Label extends Widget<Label> {
     Label wrap(int characters);
 
     /**
+     * Shortens the text in the middle if there is not enough space for it, e.g. {@code a-very-…-name.tap}. The user can read
+     * the whole text in a tooltip, or select it. Use it for texts of unknown length, such as names of files. The label then
+     * does not make its container wider.
+     *
+     * @return this
+     */
+    Label shorten();
+
+    /**
      * Puts the text to the middle of the free width, e.g. as a caption above other widgets. It is on the left at first.
      *
      * @return this

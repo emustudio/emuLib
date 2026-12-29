@@ -68,10 +68,13 @@ settings:
 ```
 
 - Categories: `bus`, `cpu`, `storage`, `communication`, `display`, `sound`, `input`, `other`.
-- Setting types: `string`, `integer` (64-bit), `float`, `boolean`, `file`, `directory`, `local_date`, `local_time`, `local_date_time`, `offset_date_time`, and `list`. Each may have `default` and `choices`.
+- Setting types: `string`, `integer` (64-bit), `float`, `boolean`, `file`, `directory`, `local_date`, `local_time`, `local_date_time`, `offset_date_time`, `key` (text of `Key.Code`, set by pressing the key), and `list`. Each may have `default` and `choices`.
 - Keep the `label` of a setting short. Allowed values, defaults and conditions belong to its `description`, which the Settings dialog shows in gray below the label.
 - In a `list`, `choices` and `extensions` apply to each item and `default` is a list.
 - `itemLabels` name positions of a `list`, such as disk drives. The Settings dialog shows a row for each label. A cleared item before a set one is stored as an empty text or path, `false` or `0`; the plugin handles it as a missing item. Lists with `choices`, dates or times cannot have it.
+- Integers can have `min` and `max`, and `format: hex` for ports and addresses. The user can write numbers in every format of `Numbers`; the format tells only how they are shown.
+- `section: Connection with CPU` puts settings of the same section together, with a button which sets their defaults.
+- `presets` fill in other settings when the user selects a choice, e.g. ports of a known machine: `presets: {spectrum: {select_port: 0xFFFD}}`. They are checked like defaults. The user can still change the values.
 - An entry in `requires` takes the same keys as one in `provides`, plus `optional` (default `false`).
 - The descriptor is strict: an unknown key, a duplicate context with the same ID, or a duplicate setting is an error. The message names the file, the key and the reason.
 - A version which looks like a number must be quoted: `"2.0"`.
@@ -138,7 +141,7 @@ enum RunMode { GUI, CLI, GUI_AUTO, CLI_AUTO; boolean isGui(); boolean isAutomati
 Mutable view; typed `get...` return Optional of the stored value, `set` accepts declared keys only and validates, `remove` deletes the key.
 - An undeclared name or a wrong type is an `IllegalArgumentException`.
 - `get...` never returns the declared default. emuStudio writes declared defaults when a plugin is placed in a schema and when the Settings dialog is saved.
-- One generated Settings dialog. Changes made by the user need a restart; the plugin sees its own changes at once.
+- One generated Settings dialog. Besides the settings of the plugin, it has two options for the window of each device and memory: "always on top", which can be changed also in the window, and "show at startup". emuStudio keeps them; the plugin does not know about them. Changes made by the user need a restart; the plugin sees its own changes at once.
 - In automation, writes are not saved.
 
 ### MachineControl
@@ -371,12 +374,13 @@ interface DeviceContext<T> extends Context {
 - Containers: `Window`, `Panel`, `Section`, `Tabs`, `Split`, `Toolbar`.
 - Controls: `Label`, `Image`, `Lamp`, `Button`, `Toggle`, `Choice`, `TextField`, `ComboField`, `NumberField`, `Slider`, `Progress`, `TextArea`.
 - `Toolbar.slider(...)` is a button which opens a vertical slider, e.g. volume. Use it where a slider in the window would take too much space.
-- Data: `Table` (with a `TableModel`; `getMarks` tints a cell with colors of its annotations, `getChoices` makes an editable cell a combo box), `ListBox`. Screens: `TextScreen`, `PixelScreen`. `TextScreen.background(...)` puts the text in a picture of the original device. `PixelScreen.background(...)` does the same with pixels, and `knob`, `knobSwitch` and `lamp` bring parts of that picture to life.
+- Data: `Table` (with a `TableModel`; `getMarks` tints a cell with colors of its annotations, `getChoices` makes an editable cell a combo box), `ListBox` (`multiSelect()` for files to be copied or deleted). Screens: `TextScreen`, `PixelScreen`. `TextScreen.background(...)` puts the text in a picture of the original device. `PixelScreen.background(...)` does the same with pixels, and `knob`, `knobSwitch` and `lamp` bring parts of that picture to life.
 - A panel can look like the original device: `Panel.colors/margin/gap`, `Lamp.images`, and `toggleButton` with an icon for each state. Use it only for that; other windows follow the theme.
 - `PixelScreen` in CLI mode: `UnsupportedOperationException`; check `getRunMode().isGui()`.
 - Layout by structure (`row`, `column`, `grid`, `scroll`, `tiles` for equally large places, `stack` for pages in one place, and `grow()` for the widget which takes free space); styles `BOLD`, `MUTED`, `WARNING`, `ERROR`, `HIGHLIGHT`, `MONOSPACE`.
 - An `on...` method sets the only callback of its kind, and reports only actions of the user, not changes made by the plugin.
-- `Key` and `KeyEvent` (press and release), delivered only to the focused window or screen. CLI mode generates the release.
+- Texts which are too long for their place are shortened by lists, tables and combo boxes themselves. A `Label` does it only with `shorten()`, meant for names of files.
+- `Key` and `KeyEvent` (press and release), delivered only to the focused window or screen. `KeyEvent.isRight()` distinguishes the right Shift, Ctrl and Alt. CLI mode generates the release.
 - Widgets may be updated from any thread; drawing is limited to 60 times a second. Callbacks, table models and `showGUI()` run on the UI thread.
 - Closing disposes the window. The same `Window` can be shown again with its content; `onClose(...)` for clean-up.
 - `GUI_AUTO`: emuStudio calls `showGUI()` on every memory and device whose `isGuiSupported()` is `true`. `CLI_AUTO`: it is not called.

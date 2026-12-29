@@ -2,6 +2,8 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.plugin;
 
+import net.emustudio.emulib.number.Numbers;
+import net.emustudio.emulib.ui.Key;
 import net.jcip.annotations.Immutable;
 
 import java.nio.file.Path;
@@ -11,8 +13,12 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -69,6 +75,11 @@ public final class PluginSetting {
          * Date and time with a time zone, such as {@code 1975-01-31T23:59:59+01:00}.
          */
         OFFSET_DATE_TIME(OffsetDateTime.class),
+        /**
+         * Key of the keyboard. In the descriptor and in the configuration, it is the text of {@link Key.Code}, e.g.
+         * {@code Page Up}. The user sets it by pressing the key.
+         */
+        KEY(Key.Code.class),
         /**
          * List of values of one other type, see {@link PluginSetting#getItemType()}.
          */
@@ -127,6 +138,11 @@ public final class PluginSetting {
                         return parse(text, LocalDateTime::parse);
                     case OFFSET_DATE_TIME:
                         return parse(text, OffsetDateTime::parse);
+                    case KEY:
+                        return Arrays.stream(Key.Code.values())
+                                .filter(code -> code != Key.Code.OTHER && code.toString().equalsIgnoreCase(text))
+                                .findFirst()
+                                .orElseThrow(() -> mismatch(text));
                     default:
                         break;
                 }
@@ -169,11 +185,16 @@ public final class PluginSetting {
     private final List<String> extensions;
     private final List<Object> choices;
     private final List<String> itemLabels;
+    private final Long min;
+    private final Long max;
+    private final boolean hexadecimal;
+    private final String section;
+    private final Map<String, Map<String, Object>> presets;
     private final Object defaultValue;
 
     PluginSetting(DescriptorMap fields) {
         fields.allowOnly("name", "label", "description", "type", "itemType", "extensions", "choices", "itemLabels",
-                "default");
+                "min", "max", "format", "section", "presets", "default");
         this.name = fields.getText("name");
         this.label = fields.getText("label");
         this.description = fields.getOptionalText("description").orElse(null);
@@ -182,6 +203,14 @@ public final class PluginSetting {
         this.extensions = readExtensions(fields);
         this.choices = readChoices(fields);
         this.itemLabels = readItemLabels(fields);
+        this.min = readLimit(fields, "min");
+        this.max = readLimit(fields, "max");
+        if (min != null && max != null && min > max) {
+            throw fields.invalid("min", "must not be greater than max");
+        }
+        this.hexadecimal = readHexadecimal(fields);
+        this.section = fields.getOptionalText("section").orElse(null);
+        this.presets = readPresets(fields);
         this.defaultValue = fields.get("default").map(value -> {
             try {
                 return convertValue(value);
@@ -249,6 +278,70 @@ public final class PluginSetting {
             labels.add((String) label);
         }
         return List.copyOf(labels);
+    }
+
+    private Long readLimit(DescriptorMap fields, String key) {
+        Object limit = fields.get(key).orElse(null);
+        if (limit == null) {
+            return null;
+        }
+        if (itemType != Type.INTEGER) {
+            throw fields.invalid(key, "is allowed only for integers, not " + itemType);
+        }
+        try {
+            return (Long) Type.INTEGER.convert(limit);
+        } catch (IllegalArgumentException e) {
+            throw fields.invalid(key, e.getMessage());
+        }
+    }
+
+    private boolean readHexadecimal(DescriptorMap fields) {
+        Optional<String> format = fields.getOptionalText("format");
+        if (format.isEmpty()) {
+            return false;
+        }
+        if (itemType != Type.INTEGER) {
+            throw fields.invalid("format", "is allowed only for integers, not " + itemType);
+        }
+        if (!format.get().equals("hex")) {
+            throw fields.invalid("format", "is unknown: " + format.get() + "; expected hex");
+        }
+        return true;
+    }
+
+    private Map<String, Map<String, Object>> readPresets(DescriptorMap fields) {
+        Optional<DescriptorMap> presets = fields.getMap("presets");
+        if (presets.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Map<String, Object>> result = new LinkedHashMap<>();
+        for (String choice : presets.get().getKeys()) {
+            if (type == Type.LIST || choices.stream().noneMatch(item -> item.toString().equals(choice))) {
+                throw presets.get().invalid(choice, "is not one of the choices of the setting");
+            }
+            DescriptorMap values = presets.get().getMap(choice).orElseThrow(() -> presets.get().missing(choice));
+            Map<String, Object> preset = new LinkedHashMap<>();
+            for (String setting : values.getKeys()) {
+                preset.put(setting, values.get(setting).orElseThrow(() -> values.missing(setting)));
+            }
+            result.put(choice, Collections.unmodifiableMap(preset));
+        }
+        return Collections.unmodifiableMap(result);
+    }
+
+    /**
+     * Checks that presets have values of declared settings.
+     *
+     * @param settings all settings of the plugin
+     * @throws IllegalArgumentException if a setting is not declared, or if it cannot have the value
+     */
+    void checkPresets(List<PluginSetting> settings) {
+        presets.forEach((choice, values) -> values.forEach((name, value) -> settings.stream()
+                .filter(setting -> setting != this && setting.name.equals(name))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Preset '" + choice + "' of setting '" + this.name
+                        + "' has a value of '" + name + "', which is not another setting"))
+                .convert(value)));
     }
 
     /**
@@ -332,6 +425,57 @@ public final class PluginSetting {
     }
 
     /**
+     * Returns the lowest allowed number. If the setting is a list, it is the limit of each item; a cleared item of a list
+     * with {@link #getItemLabels() labels} can be always {@code 0}.
+     *
+     * @return limit; empty if there is none or the setting is not an integer
+     */
+    public Optional<Long> getMin() {
+        return Optional.ofNullable(min);
+    }
+
+    /**
+     * Returns the highest allowed number. If the setting is a list, it is the limit of each item.
+     *
+     * @return limit; empty if there is none or the setting is not an integer
+     */
+    public Optional<Long> getMax() {
+        return Optional.ofNullable(max);
+    }
+
+    /**
+     * Tells whether the numbers are shown in hexadecimal, e.g. ports and addresses. The user can write them in any format
+     * of {@link Numbers} in both cases.
+     *
+     * @return true for hexadecimal, false for decimal numbers
+     */
+    public boolean isHexadecimal() {
+        return hexadecimal;
+    }
+
+    /**
+     * Returns the title of a group of settings, such as "Connection with CPU". The Settings dialog puts settings of the
+     * same section together, with a button which sets their defaults.
+     *
+     * @return title; empty if the setting is in no section
+     */
+    public Optional<String> getSection() {
+        return Optional.ofNullable(section);
+    }
+
+    /**
+     * Returns values of other settings which belong to a choice, such as ports of a known machine. The Settings dialog
+     * fills them in when the user selects the choice; the user can still change them.
+     *
+     * @param choice one of {@link #getChoices()}
+     * @return values by names of settings, to be converted by {@link #convert(Object)} of those settings; empty if there
+     * are none
+     */
+    public Map<String, Object> getPreset(Object choice) {
+        return presets.getOrDefault(String.valueOf(choice), Map.of());
+    }
+
+    /**
      * Returns the declared default value. emuStudio writes it to the configuration when the plugin is added to a computer.
      *
      * @return value as returned by {@link #convert(Object)}, or empty if there is no default
@@ -347,12 +491,13 @@ public final class PluginSetting {
      * <ul>
      *     <li>{@code Byte}, {@code Short} and {@code Integer} for an integer; these, {@code Long} and {@code Float} for a
      *     float,</li>
-     *     <li>text for files, directories, and for dates and times in the ISO 8601 format.</li>
+     *     <li>text for files, directories, keys, and for dates and times in the ISO 8601 format.</li>
      * </ul>
      *
      * @param value value to check
      * @return value of the Java type of the setting; a list is immutable
-     * @throws IllegalArgumentException if the value has a wrong type, or it is not one of {@link #getChoices()}
+     * @throws IllegalArgumentException if the value has a wrong type, it is not one of {@link #getChoices()}, or it is
+     *                                  out of the range
      */
     public Object convert(Object value) {
         try {
@@ -381,7 +526,31 @@ public final class PluginSetting {
         if (!choices.isEmpty() && !choices.contains(converted)) {
             throw new IllegalArgumentException("must be one of " + choices + ", but is " + value);
         }
+        if (converted instanceof Long) {
+            checkRange((Long) converted);
+        }
         return converted;
+    }
+
+    private void checkRange(long value) {
+        if (value == 0 && !itemLabels.isEmpty()) {
+            return; // cleared item
+        }
+        if (min != null && max != null && (value < min || value > max)) {
+            throw new IllegalArgumentException(
+                    "must be between " + format(min) + " and " + format(max) + ", but is " + format(value)
+            );
+        }
+        if (min != null && value < min) {
+            throw new IllegalArgumentException("must be at least " + format(min) + ", but is " + format(value));
+        }
+        if (max != null && value > max) {
+            throw new IllegalArgumentException("must be at most " + format(max) + ", but is " + format(value));
+        }
+    }
+
+    private String format(long value) {
+        return hexadecimal && value >= 0 ? String.format("0x%02X", value) : String.valueOf(value);
     }
 
     @Override

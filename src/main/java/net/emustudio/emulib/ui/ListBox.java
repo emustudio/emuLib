@@ -9,14 +9,15 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
- * A list of items, which scrolls. One item can be selected.
+ * A list of items, which scrolls. One item can be selected, or more after {@link #multiSelect()}. Items which are wider
+ * than the list are shortened.
  *
  * @param <T> type of items
  */
 public interface ListBox<T> extends Widget<ListBox<T>> {
 
     /**
-     * Replaces the items. The selection stays if the selected item is among the new ones.
+     * Replaces the items. Selected items which are among the new ones stay selected.
      *
      * @param items new items; can be empty
      * @return this
@@ -49,7 +50,7 @@ public interface ListBox<T> extends Widget<ListBox<T>> {
     ListBox<T> itemTooltip(Function<? super T, String> tooltip);
 
     /**
-     * Selects an item and scrolls to it.
+     * Selects only this item and scrolls to it.
      *
      * @param item one of the items
      * @return this
@@ -58,16 +59,30 @@ public interface ListBox<T> extends Widget<ListBox<T>> {
     ListBox<T> select(T item);
 
     /**
-     * Returns the selected item.
+     * Returns the selected item. If there are more, it is the first of them.
      *
      * @return selected item; empty if nothing is selected
      */
     Optional<T> getSelected();
 
     /**
+     * Allows the user to select more items: by Ctrl or Shift and a click in a graphical window, by Space in a terminal.
+     *
+     * @return this
+     */
+    ListBox<T> multiSelect();
+
+    /**
+     * Returns all selected items.
+     *
+     * @return items in the order of the list; empty if nothing is selected
+     */
+    List<T> getAllSelected();
+
+    /**
      * Sets a callback for a selection made by the user.
      *
-     * @param action called with the selected item
+     * @param action called with the item returned by {@link #getSelected()}
      * @return this
      */
     ListBox<T> onSelect(Consumer<? super T> action);
