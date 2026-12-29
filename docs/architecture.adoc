@@ -234,6 +234,7 @@ instruction. The recording is put together from:
 
 * registers: values of registered symbols,
 * writes to memory: `MemoryListener`,
+* reads of data from memory: the memory returned by `AbstractCPU.observeReads`,
 * inputs, outputs and interrupts: `reportInput`, `reportOutput` and `reportInterrupt` in `AbstractCPU`.
 
 An observed CPU runs instruction by instruction. Without an observer, recording costs nothing.

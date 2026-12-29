@@ -310,12 +310,14 @@ emuLib reports executed instructions; emuStudio stores, saves and shows them.
 ```java
 interface StepObserver {                                         // called on the emulation thread
     void beforeStep(int address);
+    void read(int address, Object value);
     void input(String source, int address, Object value);
     void output(String source, int address, Object value);
     void interrupt(String description);
     void afterStep(int nextAddress, long cycles, RunState state);
 }
 // AbstractCPU, called by CPU plugins from stepInternal(); no effect without an observer
+protected final <C> MemoryContext<C> observeReads(MemoryContext<C> memory)     // called from initialize()
 protected final void reportInput(String source, int address, Object value)
 protected final void reportOutput(String source, int address, Object value)
 protected final void reportInterrupt(String description)
@@ -325,7 +327,8 @@ protected final void reportInterrupt(String description)
 - `AbstractCPU` calls `beforeStep` and always a matching `afterStep`. `cycles` is 0 if the CPU does not count them.
 - While observed, the CPU runs instruction by instruction; `runInternal()` is not used.
 - Registers come from the number symbols (`Symbol.value`) of plugins, registered once for debugger, panel and recording.
-- Memory writes come from `MemoryListener`; `stepInternal()` must write through the memory context. Memory reads are not recorded.
+- Memory writes come from `MemoryListener`; `stepInternal()` must write through the memory context.
+- Memory reads come from the memory returned by `observeReads`. A CPU reads data from it, and fetches instructions from the original memory, so that only data are recorded.
 - Accepting an interrupt is a step of its own.
 - A failing observer is removed and logged; the program goes on.
 

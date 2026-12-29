@@ -9,6 +9,8 @@ import net.emustudio.emulib.emulation.CpuClock;
 import net.emustudio.emulib.emulation.PassedCyclesListener;
 import net.emustudio.emulib.plugin.AbstractPlugin;
 import net.emustudio.emulib.plugin.PluginSetting;
+import net.emustudio.emulib.plugin.memory.MemoryContext;
+import net.emustudio.emulib.plugin.memory.MemoryListener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -41,6 +43,8 @@ import java.util.function.Supplier;
  * this in that method:
  * <ul>
  *   <li>write to memory through the context of the memory, not directly to its array,</li>
+ *   <li>read data through a context returned by {@link #observeReads(MemoryContext)}, but fetch the instruction itself
+ *       from the original context,</li>
  *   <li>call {@link #reportInput(String, int, Object)} and {@link #reportOutput(String, int, Object)} when an instruction
  *       reads a device or writes to it,</li>
  *   <li>call {@link #reportInterrupt(String)} when it accepts an interrupt.</li>
@@ -197,6 +201,18 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
     protected final void addCycles(long cycles) {
         stepCycles += cycles;
         clock.addCycles(cycles);
+    }
+
+    /**
+     * Returns a memory which reports what instructions read. It is the same memory, so a CPU can use both. The CPU should
+     * read data from this one, and fetch instructions from the original one. Only the emulation thread can read from it.
+     *
+     * @param memory memory
+     * @param <C>    type of a cell
+     * @return memory which reports reads if emuStudio records instructions
+     */
+    protected final <C> MemoryContext<C> observeReads(MemoryContext<C> memory) {
+        return new ObservedMemory<>(memory);
     }
 
     /**
@@ -565,6 +581,66 @@ public abstract class AbstractCPU extends AbstractPlugin implements CPU {
             } catch (Throwable e) { // other listeners must learn about the change
                 LOGGER.error("CPU listener failed", e);
             }
+        }
+    }
+
+    private final class ObservedMemory<C> implements MemoryContext<C> {
+        private final MemoryContext<C> memory;
+
+        private ObservedMemory(MemoryContext<C> memory) {
+            this.memory = Objects.requireNonNull(memory);
+        }
+
+        @Override
+        public C read(int address) {
+            C value = memory.read(address);
+            if (activeObserver != null) {
+                notifyObserver(stepObserver -> stepObserver.read(address, value));
+            }
+            return value;
+        }
+
+        @Override
+        public C[] read(int address, int count) {
+            C[] values = memory.read(address, count);
+            if (activeObserver != null) {
+                notifyObserver(stepObserver -> {
+                    for (int i = 0; i < values.length; i++) {
+                        stepObserver.read(address + i, values[i]);
+                    }
+                });
+            }
+            return values;
+        }
+
+        @Override
+        public void write(int address, C value) {
+            memory.write(address, value);
+        }
+
+        @Override
+        public void write(int address, C[] values) {
+            memory.write(address, values);
+        }
+
+        @Override
+        public C peek(int address) {
+            return memory.peek(address);
+        }
+
+        @Override
+        public Class<C> getCellType() {
+            return memory.getCellType();
+        }
+
+        @Override
+        public void addMemoryListener(MemoryListener listener) {
+            memory.addMemoryListener(listener);
+        }
+
+        @Override
+        public void removeMemoryListener(MemoryListener listener) {
+            memory.removeMemoryListener(listener);
         }
     }
 }

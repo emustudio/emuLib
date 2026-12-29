@@ -8,10 +8,13 @@ import net.emustudio.emulib.application.RunMode;
 import net.emustudio.emulib.application.annotations.Annotations;
 import net.emustudio.emulib.application.annotations.InMemoryAnnotations;
 import net.emustudio.emulib.plugin.cpu.CPU.RunState;
+import net.emustudio.emulib.plugin.memory.AbstractMemoryContext;
+import net.emustudio.emulib.plugin.memory.MemoryContext;
 import org.easymock.EasyMock;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -54,6 +57,26 @@ public class StepObserverTest {
                 "before 0", "after 1 cycles 4 running",
                 "before 1", "in port 16 5", "out port 17 6", "after 2 cycles 11 running",
                 "before 2", "after 3 cycles 4 stopped"), observer.events);
+    }
+
+    @Test
+    public void testOnlyReadsOfObservedMemoryAreReported() {
+        MemoryContext<Integer> memory = new IntegerMemory(5, 6, 7);
+        MemoryContext<Integer> observed = cpu.observeReads(memory);
+        cpu.program = address -> () -> {
+            memory.read(0);
+            observed.write(1, observed.read(0) + observed.read(1, 2).length);
+            observed.peek(2);
+            return STATE_STOPPED_NORMAL;
+        };
+
+        cpu.run();
+        cpu.reset(0);
+        cpu.setStepObserver(observer);
+        cpu.run();
+
+        assertEquals(List.of("before 0", "read 0 5", "read 1 7", "read 2 7", "after 1 cycles 0 stopped"), observer.events);
+        assertEquals(7, (int) memory.peek(1));
     }
 
     @Test
@@ -238,6 +261,11 @@ public class StepObserverTest {
         }
 
         @Override
+        public void read(int address, Object value) {
+            add("read " + address + " " + value);
+        }
+
+        @Override
         public void input(String source, int address, Object value) {
             add("in " + source + " " + address + " " + value);
         }
@@ -255,6 +283,44 @@ public class StepObserverTest {
         @Override
         public void afterStep(int nextAddress, long cycles, RunState state) {
             add("after " + nextAddress + " cycles " + cycles + " " + state);
+        }
+    }
+
+    private static class IntegerMemory extends AbstractMemoryContext<Integer> {
+        private final Integer[] cells;
+
+        IntegerMemory(Integer... cells) {
+            this.cells = cells;
+        }
+
+        @Override
+        public Integer read(int address) {
+            return cells[address];
+        }
+
+        @Override
+        public Integer[] read(int address, int count) {
+            return Arrays.copyOfRange(cells, address, address + count);
+        }
+
+        @Override
+        public void write(int address, Integer value) {
+            cells[address] = value;
+        }
+
+        @Override
+        public void write(int address, Integer[] values) {
+            System.arraycopy(values, 0, cells, address, values.length);
+        }
+
+        @Override
+        public Integer peek(int address) {
+            return cells[address];
+        }
+
+        @Override
+        public Class<Integer> getCellType() {
+            return Integer.class;
         }
     }
 }
