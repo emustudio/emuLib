@@ -27,15 +27,22 @@ public interface Toggle extends Widget<Toggle> {
     boolean isOn();
 
     /**
+     * Makes the switch look as if it was on, e.g. because the user holds the same key of the keyboard. It does not change
+     * the state and does not call callbacks. A check box and a terminal ignore it.
+     *
+     * @param pressed true if it should look so; false if it should look by its state
+     * @return this
+     */
+    Toggle pressed(boolean pressed);
+
+    /**
      * Sets an icon. A check box ignores it. The icon is above the text, or instead of it in a toolbar. A terminal does not
      * show the icon, but the text of a {@link Container#toggleButton(String) toggle button} with an icon is below its box.
      *
      * @param image PNG image, usually from {@link Class#getResource(String)}
      * @return this
      */
-    default Toggle icon(URL image) {
-        return icon(image, image);
-    }
+    Toggle icon(URL image);
 
     /**
      * Sets an icon for each state, e.g. a lever which is down or up. Otherwise it is the same as {@link #icon(URL)}.

@@ -33,9 +33,7 @@ public interface Slider extends Widget<Slider> {
      * @param image SVG or PNG image, usually from {@link Class#getResource(String)}
      * @return this
      */
-    default Slider icon(URL image) {
-        return this;
-    }
+    Slider icon(URL image);
 
     /**
      * Sets a callback for a move made by the user.

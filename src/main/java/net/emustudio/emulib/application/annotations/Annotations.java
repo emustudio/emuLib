@@ -119,7 +119,7 @@ public interface Annotations {
     /**
      * Returns the color with which emuStudio marks an annotation: the user chose it, or it is derived from addresses of the
      * annotation. A window of a plugin can use it to mark the same addresses, see
-     * {@link net.emustudio.emulib.ui.TableModel#getMarks(int, int)}.
+     * {@link net.emustudio.emulib.ui.Cell#marks(java.util.List)}.
      *
      * @param annotation annotation
      * @return color {@code 0xRRGGBB}; empty if annotations have no colors, e.g. in a compiler run from the command line

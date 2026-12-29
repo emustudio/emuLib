@@ -21,7 +21,8 @@
  * thrown by a callback is logged and the window goes on.
  *
  * <h2>Layout</h2>
- * There are no positions or sizes in pixels. A container puts widgets below each other, unless it is made by
+ * There are no positions or sizes in pixels, except for parts of a picture, see {@link net.emustudio.emulib.ui.Image}.
+ * A container puts widgets below each other, unless it is made by
  * {@link net.emustudio.emulib.ui.Container#row()} or {@link net.emustudio.emulib.ui.Container#grid(int)}. Labels of controls which are below each other are
  * aligned. Free space is shared by the widgets marked with {@link net.emustudio.emulib.ui.Widget#grow()}; without them it stays empty at the end.
  *

@@ -68,6 +68,15 @@ public interface Table extends Widget<Table> {
     Table onOpen(CellAction action);
 
     /**
+     * Sets a callback for an edit of a cell made by the user. The user can edit only cells which are
+     * {@link Cell#editable() editable}. The callback should change the content of the model; the table then reads it again.
+     *
+     * @param action called with the cell and its new text
+     * @return this
+     */
+    Table onEdit(EditAction action);
+
+    /**
      * Something done with a cell.
      */
     @FunctionalInterface
@@ -80,5 +89,23 @@ public interface Table extends Widget<Table> {
          * @param column column of the cell
          */
         void accept(int row, int column);
+    }
+
+    /**
+     * An edit of a cell.
+     */
+    @FunctionalInterface
+    interface EditAction {
+
+        /**
+         * Called on the UI thread.
+         *
+         * @param row    row of the cell
+         * @param column column of the cell
+         * @param text   new text; {@code "true"} or {@code "false"} for a check box
+         * @throws IllegalArgumentException if the text is not valid. The message is shown to the user and the cell keeps the
+         *                                  old text. {@link NumberFormatException} is one of these exceptions.
+         */
+        void accept(int row, int column, String text);
     }
 }

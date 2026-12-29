@@ -73,9 +73,7 @@ public interface Choice<T> extends Widget<Choice<T>> {
      * @param image SVG or PNG image, usually from {@link Class#getResource(String)}
      * @return this
      */
-    default Choice<T> icon(URL image) {
-        return this;
-    }
+    Choice<T> icon(URL image);
 
     /**
      * Sets a callback for a selection made by the user.

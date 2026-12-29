@@ -3,25 +3,16 @@
 package net.emustudio.emulib.ui;
 
 import java.net.URL;
+import java.util.function.Consumer;
 
 /**
  * A screen of characters in a grid, e.g. of a terminal. The user can copy text from it.
+ * {@link Image#textScreen(Area, int, int)} puts a screen in a picture, e.g. of the original device.
  * <p>
  * Columns and rows are numbered from 0, from the upper left corner. Characters out of the screen are ignored, so an
  * emulated program cannot break the plugin.
  */
 public interface TextScreen extends Widget<TextScreen> {
-
-    /**
-     * Writes a character with the {@link TextAttributes#DEFAULT default attributes}.
-     *
-     * @param column    column
-     * @param row       row
-     * @param character character
-     */
-    default void put(int column, int row, char character) {
-        put(column, row, character, TextAttributes.DEFAULT);
-    }
 
     /**
      * Writes a character.
@@ -41,11 +32,7 @@ public interface TextScreen extends Widget<TextScreen> {
      * @param text       text
      * @param attributes colors and effects
      */
-    default void put(int column, int row, String text, TextAttributes attributes) {
-        for (int i = 0; i < text.length(); i++) {
-            put(column + i, row, text.charAt(i), attributes);
-        }
-    }
+    void put(int column, int row, String text, TextAttributes attributes);
 
     /**
      * Fills the whole screen with spaces.
@@ -97,27 +84,19 @@ public interface TextScreen extends Widget<TextScreen> {
     TextScreen font(URL font);
 
     /**
-     * Draws the screen in a picture, e.g. of the case of the original device. The picture with the text is as large as the
-     * place for the screen allows, and keeps its proportions. A terminal shows only the text.
-     * <p>
-     * The text is in the middle of the given area of the picture. If the area is higher than the text, the rows are spread
-     * over it. The area should be large enough for the text, because the text is not made smaller.
-     *
-     * @param image  PNG image, usually from {@link Class#getResource(String)}
-     * @param x      left edge of the area in the picture, in pixels
-     * @param y      upper edge of the area in the picture, in pixels
-     * @param width  width of the area, at least 1
-     * @param height height of the area, at least 1
-     * @return this
-     * @throws IllegalArgumentException if a size is lower than 1
-     */
-    TextScreen background(URL image, int x, int y, int width, int height);
-
-    /**
      * Sets a listener of keys, which are pressed when this screen is focused. A click on the screen focuses it.
      *
      * @param listener listener
      * @return this
      */
     TextScreen onKey(KeyListener listener);
+
+    /**
+     * Sets a callback for the keyboard focus. When the screen loses the focus or closes, releases of the keys held at that
+     * moment will not come, so a plugin which remembers held keys, e.g. of a keyboard matrix, should release them all.
+     *
+     * @param action called with true if the screen got the focus, false if it lost it or closed
+     * @return this
+     */
+    TextScreen onFocus(Consumer<Boolean> action);
 }

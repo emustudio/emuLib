@@ -2,6 +2,8 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.emulib.ui;
 
+import java.util.function.Consumer;
+
 /**
  * A window. Windows do not block each other, except for {@link GUI#dialog(String) dialogs}.
  * <p>
@@ -75,4 +77,13 @@ public interface Window extends Container<Window> {
      * @return this
      */
     Window onKey(KeyListener listener);
+
+    /**
+     * Sets a callback for the keyboard focus. When the window loses the focus or closes, releases of the keys held at that
+     * moment will not come, so a plugin which remembers held keys, e.g. of a keyboard matrix, should release them all.
+     *
+     * @param action called with true if the window got the focus, false if it lost it or closed
+     * @return this
+     */
+    Window onFocus(Consumer<Boolean> action);
 }

@@ -49,12 +49,9 @@ public interface Toolbar extends Widget<Toolbar> {
      * @param min  the lowest value, which is selected at first
      * @param max  the highest value
      * @return new slider
-     * @throws IllegalArgumentException      if the text is empty, or the lowest value is greater than the highest
-     * @throws UnsupportedOperationException if the application is older than this method
+     * @throws IllegalArgumentException if the text is empty, or the lowest value is greater than the highest
      */
-    default Slider slider(String text, int min, int max) {
-        throw new UnsupportedOperationException("The application does not support sliders in a toolbar");
-    }
+    Slider slider(String text, int min, int max);
 
     /**
      * Adds a text.

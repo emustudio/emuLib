@@ -379,14 +379,16 @@ interface DeviceContext<T> extends Context {
 - Containers: `Window`, `Panel`, `Section`, `Tabs`, `Split`, `Toolbar`.
 - Controls: `Label`, `Image`, `Lamp`, `Button`, `Toggle`, `Choice`, `TextField`, `ComboField`, `NumberField`, `Slider`, `Progress`, `TextArea`.
 - `Toolbar.slider(...)` is a button which opens a vertical slider, e.g. volume. Use it where a slider in the window would take too much space.
-- Data: `Table` (with a `TableModel`; `getMarks` tints a cell with colors of its annotations, `getChoices` makes an editable cell a combo box), `ListBox` (`multiSelect()` for files to be copied or deleted). Screens: `TextScreen`, `PixelScreen`. `TextScreen.background(...)` puts the text in a picture of the original device. `PixelScreen.background(...)` does the same with pixels, and `knob`, `knobSwitch` and `lamp` bring parts of that picture to life.
-- `Image` can be a picture of the original keyboard: `key` and `lockingKey` make its parts work, `keyImages` shows them under the mouse and pressed. `pressedKeys` shows keys which the user holds on the real keyboard.
+- Data: `Table`, `ListBox` (`multiSelect()` for files to be copied or deleted). A `TableModel` gives columns (`Column.of("Size").length(5).numeric()`) and cells (`Cell.of(text).marks(...)` tints a cell with colors of its annotations, `choices(...)` makes an editable cell a combo box). Edits come to `Table.onEdit(...)`.
+- Screens: `TextScreen`, `PixelScreen`.
+- `Image` can be a picture of a real device, e.g. a keyboard or a monitor. `button`, `toggle`, `slider`, `lamp`, `textScreen` and `pixelScreen` place an ordinary widget at an `Area` of the picture. The picture itself draws the parts, e.g. a slider in a circle turns like a knob. `Button.pressed(...)` shows keys which the user holds on the real keyboard.
+- Interfaces have no default methods: emuStudio implements everything, and a method which only combines others does not belong there. A new special case should be a combination of existing widgets, not a new method.
 - A panel can look like the original device: `Panel.colors/margin/gap`, `Lamp.images`, and `toggleButton` with an icon for each state. Use it only for that; other windows follow the theme.
 - `PixelScreen` in CLI mode: `UnsupportedOperationException`; check `getRunMode().isGui()`.
 - Layout by structure (`row`, `column`, `grid`, `scroll`, `tiles` for equally large places, `stack` for pages in one place, and `grow()` for the widget which takes free space); styles `BOLD`, `MUTED`, `WARNING`, `ERROR`, `HIGHLIGHT`, `MONOSPACE`.
 - An `on...` method sets the only callback of its kind, and reports only actions of the user, not changes made by the plugin.
 - Texts which are too long for their place are shortened by lists, tables and combo boxes themselves. A `Label` does it only with `shorten()`, meant for names of files.
-- `Key` and `KeyEvent` (press and release), delivered only to the focused window or screen. `KeyEvent.isRight()` distinguishes the right Shift, Ctrl and Alt. CLI mode generates the release.
+- `Key` and `KeyEvent` (press and release), delivered only to the focused window or screen. `onFocus(...)` tells when to release held keys. `KeyEvent.isRight()` distinguishes the right Shift, Ctrl and Alt. CLI mode generates the release.
 - Widgets may be updated from any thread; drawing is limited to 60 times a second. Callbacks, table models and `showGUI()` run on the UI thread.
 - Closing disposes the window. The same `Window` can be shown again with its content; `onClose(...)` for clean-up.
 - `GUI_AUTO`: emuStudio calls `showGUI()` on every memory and device whose `isGuiSupported()` is `true`. `CLI_AUTO`: it is not called.

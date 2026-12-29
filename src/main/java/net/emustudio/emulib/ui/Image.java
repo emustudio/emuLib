@@ -3,13 +3,26 @@
 package net.emustudio.emulib.ui;
 
 import java.net.URL;
-import java.util.Set;
-import java.util.function.Consumer;
 
 /**
- * A picture. A terminal does not show it, so important information must be in a text too.
+ * A picture. It can show a real device, e.g. a keyboard, a monitor or a front panel: widgets placed at an {@link Area} of
+ * the picture make its parts work. The parts are scaled with the picture.
  * <p>
- * It can have keys, e.g. a picture of the original keyboard.
+ * Parts are drawn by the picture itself, so they need no pictures of their own:
+ * <ul>
+ *     <li>a button, or a toggle which is on, is drawn from the picture for {@link State#PRESSED}. Under the mouse it is
+ *     drawn from the picture for {@link State#HOVERED}. Without such a picture it does not change;</li>
+ *     <li>a toggle in a circle turns when it is off, if there is no picture for {@link State#PRESSED}. The picture shows
+ *     it on;</li>
+ *     <li>a slider in a circle turns like a knob; the user drags it up or down, or uses the mouse wheel. The picture shows
+ *     it in the middle of its range;</li>
+ *     <li>a lamp is darkened when it is off. The picture shows it on.</li>
+ * </ul>
+ * Buttons, toggles and sliders do not take the focus. Their texts are for users who cannot see the picture; a toggle in a
+ * circle and a slider show them also as a tooltip, unless they have {@link Widget#tooltip(String) another one}. Methods
+ * which change a text or an icon of a part are not visible in the picture.
+ * <p>
+ * A terminal shows only text screens of the picture, so important information must be in a text too.
  */
 public interface Image extends Widget<Image> {
 
@@ -22,88 +35,113 @@ public interface Image extends Widget<Image> {
     Image image(URL image);
 
     /**
+     * Removes the picture. Only the screens inside stay visible; each of them has the size and look it has without
+     * a picture. {@link #image(URL)} shows the picture again.
+     *
+     * @return this
+     */
+    Image noImage();
+
+    /**
      * Shows the picture in another size than it has. A picture with a higher resolution is then sharp on every display. If
      * the place is narrower, the picture is smaller and keeps its proportions.
      *
      * @param width  width, at least 1
      * @param height height, at least 1
      * @return this
+     * @throws IllegalArgumentException if a size is lower than 1
+     */
+    Image size(int width, int height);
+
+    /**
+     * Sets how buttons and toggles look in a state. A part in that state is drawn from the same place of the given
+     * picture.
+     *
+     * @param state state of a part
+     * @param image PNG image with all parts in that state, as large as the main one
+     * @return this
+     */
+    Image state(State state, URL image);
+
+    /**
+     * Makes a part of the picture a button.
+     *
+     * @param area   place in the picture
+     * @param text   text of the button; must not be empty
+     * @param action called when the user presses the button; see also {@link Button#onPress}
+     * @return new button
+     * @throws IllegalArgumentException if the text is empty
+     */
+    Button button(Area area, String text, Runnable action);
+
+    /**
+     * Makes a part of the picture a switch, which is off at first.
+     *
+     * @param area place in the picture
+     * @param text text of the switch; must not be empty
+     * @return new toggle
+     * @throws IllegalArgumentException if the text is empty
+     */
+    Toggle toggle(Area area, String text);
+
+    /**
+     * Makes a part of the picture a slider. The lowest value is selected at first.
+     *
+     * @param area place in the picture
+     * @param text text of the slider; must not be empty
+     * @param min  the lowest value
+     * @param max  the highest value
+     * @return new slider
+     * @throws IllegalArgumentException if the text is empty, or the lowest value is greater than the highest
+     */
+    Slider slider(Area area, String text, int min, int max);
+
+    /**
+     * Makes a part of the picture a lamp, which is off at first.
+     *
+     * @param area place in the picture
+     * @param text text of the lamp; must not be empty
+     * @return new lamp
+     * @throws IllegalArgumentException if the text is empty
+     */
+    Lamp lamp(Area area, String text);
+
+    /**
+     * Puts a screen of characters in the picture. The text is in the middle of the area. If the area is higher than the
+     * text, the rows are spread over it. The area should be large enough, because the text is not made smaller.
+     *
+     * @param area    place in the picture
+     * @param columns number of columns, at least 1
+     * @param rows    number of rows, at least 1
+     * @return new screen
+     * @throws IllegalArgumentException if a size is lower than 1
+     */
+    TextScreen textScreen(Area area, int columns, int rows);
+
+    /**
+     * Puts a screen of pixels in the picture. The pixels fill the area, so the area gives the ratio of sides of the
+     * screen.
+     *
+     * @param area   place in the picture
+     * @param width  width in pixels, at least 1
+     * @param height height in pixels, at least 1
+     * @return new screen
      * @throws IllegalArgumentException      if a size is lower than 1
-     * @throws UnsupportedOperationException if the application is older than this method
+     * @throws UnsupportedOperationException if emuStudio runs without a graphical interface
      */
-    default Image size(int width, int height) {
-        throw new UnsupportedOperationException("The application does not support a size of a picture");
-    }
+    PixelScreen pixelScreen(Area area, int width, int height);
 
     /**
-     * Sets how the keys look when the user points at them or presses them. Both pictures must be as large as the main one;
-     * a key in that state is drawn from the same place of the other picture.
-     *
-     * @param hovered picture with all keys under the mouse
-     * @param pressed picture with all keys pressed
-     * @return this
-     * @throws UnsupportedOperationException if the application is older than this method
+     * State of a button or a toggle in the picture.
      */
-    default Image keyImages(URL hovered, URL pressed) {
-        throw new UnsupportedOperationException("The application does not support keys of a picture");
-    }
-
-    /**
-     * Makes a part of the picture a key. It is pressed as long as the user holds the mouse button. Keys do not take the
-     * focus.
-     *
-     * @param name     name of the key, for users who cannot see the picture
-     * @param x        left edge of the key in the picture, in pixels
-     * @param y        upper edge of the key in the picture, in pixels
-     * @param width    width of the key, at least 1
-     * @param height   height of the key, at least 1
-     * @param onChange called with true if the key was pressed, false if released
-     * @return this
-     * @throws IllegalArgumentException      if a size is lower than 1
-     * @throws UnsupportedOperationException if the application is older than this method
-     */
-    default Image key(String name, int x, int y, int width, int height, Consumer<Boolean> onChange) {
-        throw new UnsupportedOperationException("The application does not support keys of a picture");
-    }
-
-    /**
-     * Makes a part of the picture a key which stays pressed after a click, until the next click. Use it for keys which the
-     * user holds together with another one, e.g. Shift.
-     *
-     * @param name     name of the key, for users who cannot see the picture
-     * @param x        left edge of the key in the picture, in pixels
-     * @param y        upper edge of the key in the picture, in pixels
-     * @param width    width of the key, at least 1
-     * @param height   height of the key, at least 1
-     * @param onChange called with true if the key was pressed, false if released
-     * @return this
-     * @throws IllegalArgumentException      if a size is lower than 1
-     * @throws UnsupportedOperationException if the application is older than this method
-     */
-    default Image lockingKey(String name, int x, int y, int width, int height, Consumer<Boolean> onChange) {
-        throw new UnsupportedOperationException("The application does not support keys of a picture");
-    }
-
-    /**
-     * Releases all keys which stay pressed. It does not call their callbacks.
-     *
-     * @return this
-     * @throws UnsupportedOperationException if the application is older than this method
-     */
-    default Image releaseKeys() {
-        throw new UnsupportedOperationException("The application does not support keys of a picture");
-    }
-
-    /**
-     * Shows which keys are pressed by something else than the mouse, e.g. by the keyboard of the user. All other keys look
-     * released, unless the user presses them in the picture. It does not call their callbacks.
-     *
-     * @param names names of all pressed keys; empty if there is none
-     * @return this
-     * @throws IllegalArgumentException      if the picture does not have a key with such name
-     * @throws UnsupportedOperationException if the application is older than this method
-     */
-    default Image pressedKeys(Set<String> names) {
-        throw new UnsupportedOperationException("The application does not support pressed keys of a picture");
+    enum State {
+        /**
+         * The mouse is over it.
+         */
+        HOVERED,
+        /**
+         * It is pressed, or it is on.
+         */
+        PRESSED
     }
 }
