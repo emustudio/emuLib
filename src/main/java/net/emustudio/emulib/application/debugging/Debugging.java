@@ -88,6 +88,7 @@ import java.util.Map;
  *     <tr><td>{@code hex(x, bits)}</td><td>hexadecimal digits of a number</td></tr>
  *     <tr><td>{@code dec(x)}</td><td>decimal number</td></tr>
  *     <tr><td>{@code sdec(x, bits)}</td><td>decimal number read as signed, with {@code bits} bits</td></tr>
+ *     <tr><td>{@code oct(x, bits)}</td><td>octal digits of a number</td></tr>
  *     <tr><td>{@code bin(x, bits)}</td><td>binary digits of a number</td></tr>
  *     <tr><td>{@code chr(x)}</td><td>character with the given code</td></tr>
  *     <tr><td>{@code flt(x, bits)}</td><td>floating-point number with 32 or 64 bits</td></tr>
