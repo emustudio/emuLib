@@ -380,7 +380,7 @@ interface DeviceContext<T> extends Context {
 - Controls: `Label`, `Image`, `Lamp`, `Button`, `Toggle`, `Choice`, `TextField`, `ComboField`, `NumberField`, `Slider`, `Progress`, `TextArea`.
 - `Toolbar.slider(...)` is a button which opens a vertical slider, e.g. volume. Use it where a slider in the window would take too much space.
 - Data: `Table` (with a `TableModel`; `getMarks` tints a cell with colors of its annotations, `getChoices` makes an editable cell a combo box), `ListBox` (`multiSelect()` for files to be copied or deleted). Screens: `TextScreen`, `PixelScreen`. `TextScreen.background(...)` puts the text in a picture of the original device. `PixelScreen.background(...)` does the same with pixels, and `knob`, `knobSwitch` and `lamp` bring parts of that picture to life.
-- `Image` can be a picture of the original keyboard: `key` and `lockingKey` make its parts work, `keyImages` shows them under the mouse and pressed.
+- `Image` can be a picture of the original keyboard: `key` and `lockingKey` make its parts work, `keyImages` shows them under the mouse and pressed. `pressedKeys` shows keys which the user holds on the real keyboard.
 - A panel can look like the original device: `Panel.colors/margin/gap`, `Lamp.images`, and `toggleButton` with an icon for each state. Use it only for that; other windows follow the theme.
 - `PixelScreen` in CLI mode: `UnsupportedOperationException`; check `getRunMode().isGui()`.
 - Layout by structure (`row`, `column`, `grid`, `scroll`, `tiles` for equally large places, `stack` for pages in one place, and `grow()` for the widget which takes free space); styles `BOLD`, `MUTED`, `WARNING`, `ERROR`, `HIGHLIGHT`, `MONOSPACE`.
