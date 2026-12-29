@@ -124,6 +124,19 @@ public interface TableModel {
     }
 
     /**
+     * Tells whether a column contains check boxes instead of texts. The text of its cells is then {@code "true"} or
+     * {@code "false"}. If a cell is editable, the user changes it by a click or Space, and the new value is passed to
+     * {@link #setText(int, int, String)}. If the table selects {@link Table#wholeRows() whole rows}, Space changes the
+     * first check box of the selected row.
+     *
+     * @param column column
+     * @return true if the column contains check boxes
+     */
+    default boolean isToggle(int column) {
+        return false;
+    }
+
+    /**
      * Called after the user edited a cell.
      *
      * @param row    row
