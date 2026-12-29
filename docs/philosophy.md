@@ -59,15 +59,19 @@ requires:
 settings:
   - name: input_files
     label: Input files
+    description: Read at each reset  # optional
     type: list
     itemType: file                # required for lists, forbidden for others
     extensions: [txt]             # files only, without a leading dot
+    itemLabels: [Port 1, Port 2]  # lists only, optional
     default: ["-"]
 ```
 
 - Categories: `bus`, `cpu`, `storage`, `communication`, `display`, `sound`, `input`, `other`.
 - Setting types: `string`, `integer` (64-bit), `float`, `boolean`, `file`, `directory`, `local_date`, `local_time`, `local_date_time`, `offset_date_time`, and `list`. Each may have `default` and `choices`.
+- Keep the `label` of a setting short. Allowed values, defaults and conditions belong to its `description`, which the Settings dialog shows in gray below the label.
 - In a `list`, `choices` and `extensions` apply to each item and `default` is a list.
+- `itemLabels` name positions of a `list`, such as disk drives. The Settings dialog shows a row for each label. A cleared item before a set one is stored as an empty text or path, `false` or `0`; the plugin handles it as a missing item. Lists with `choices`, dates or times cannot have it.
 - An entry in `requires` takes the same keys as one in `provides`, plus `optional` (default `false`).
 - The descriptor is strict: an unknown key, a duplicate context with the same ID, or a duplicate setting is an error. The message names the file, the key and the reason.
 - A version which looks like a number must be quoted: `"2.0"`.
@@ -367,7 +371,7 @@ interface DeviceContext<T> extends Context {
 - Containers: `Window`, `Panel`, `Section`, `Tabs`, `Split`, `Toolbar`.
 - Controls: `Label`, `Image`, `Lamp`, `Button`, `Toggle`, `Choice`, `TextField`, `ComboField`, `NumberField`, `Slider`, `Progress`, `TextArea`.
 - `Toolbar.slider(...)` is a button which opens a vertical slider, e.g. volume. Use it where a slider in the window would take too much space.
-- Data: `Table` (with a `TableModel`; `getMarks` tints a cell with colors of its annotations), `ListBox`. Screens: `TextScreen`, `PixelScreen`. `TextScreen.background(...)` puts the text in a picture of the original device. `PixelScreen.background(...)` does the same with pixels, and `knob`, `knobSwitch` and `lamp` bring parts of that picture to life.
+- Data: `Table` (with a `TableModel`; `getMarks` tints a cell with colors of its annotations, `getChoices` makes an editable cell a combo box), `ListBox`. Screens: `TextScreen`, `PixelScreen`. `TextScreen.background(...)` puts the text in a picture of the original device. `PixelScreen.background(...)` does the same with pixels, and `knob`, `knobSwitch` and `lamp` bring parts of that picture to life.
 - A panel can look like the original device: `Panel.colors/margin/gap`, `Lamp.images`, and `toggleButton` with an icon for each state. Use it only for that; other windows follow the theme.
 - `PixelScreen` in CLI mode: `UnsupportedOperationException`; check `getRunMode().isGui()`.
 - Layout by structure (`row`, `column`, `grid`, `scroll`, `tiles` for equally large places, `stack` for pages in one place, and `grow()` for the widget which takes free space); styles `BOLD`, `MUTED`, `WARNING`, `ERROR`, `HIGHLIGHT`, `MONOSPACE`.

@@ -43,11 +43,18 @@ public class PluginSettingTest {
 
         assertEquals("x", setting.getName());
         assertEquals("X", setting.getLabel());
+        assertEquals(Optional.empty(), setting.getDescription());
         assertEquals(PluginSetting.Type.STRING, setting.getType());
         assertEquals(PluginSetting.Type.STRING, setting.getItemType());
         assertEquals(List.of(), setting.getExtensions());
         assertEquals(List.of(), setting.getChoices());
         assertEquals(Optional.empty(), setting.getDefault());
+    }
+
+    @Test
+    public void testDescription() {
+        assertEquals(Optional.of("Even number"), parse("type: integer, description: Even number").getDescription());
+        assertInvalid("type: integer, description: ' '", "'settings[0].description'");
     }
 
     @Test
@@ -68,6 +75,14 @@ public class PluginSettingTest {
         assertThrows(IllegalArgumentException.class, () -> numbers.convert(List.of(1, 3)));
 
         assertEquals(List.of("rom", "bin"), parse("type: list, itemType: file, extensions: [rom, bin]").getExtensions());
+    }
+
+    @Test
+    public void testItemLabelsDoNotLimitTheList() {
+        PluginSetting setting = parse("type: list, itemType: file, itemLabels: [Drive A, Drive B]");
+
+        assertEquals(List.of("Drive A", "Drive B"), setting.getItemLabels());
+        assertEquals(List.of(Path.of(""), Path.of("b"), Path.of("c")), setting.convert(List.of("", "b", "c")));
     }
 
     @Test
@@ -97,6 +112,12 @@ public class PluginSettingTest {
         assertInvalid("type: list", "'settings[0].itemType' is missing");
         assertInvalid("type: list, itemType: list", "'settings[0].itemType' must not be list");
         assertInvalid("type: list, itemType: string, default: a", "'settings[0].default' must be of type list, but is a");
+        assertInvalid("type: file, itemLabels: [A]", "'settings[0].itemLabels' is allowed only for type list");
+        assertInvalid("type: list, itemType: string, itemLabels: [A, ' ']", "'settings[0].itemLabels' must contain texts");
+        assertInvalid("type: list, itemType: local_date, itemLabels: [A]",
+                "'settings[0].itemLabels' is not allowed for items of type local_date");
+        assertInvalid("type: list, itemType: integer, choices: [1], itemLabels: [A]",
+                "'settings[0].itemLabels' is not allowed together with choices");
         assertInvalid("type: string, tooltip: a", "'settings[0].tooltip' is not a known key");
     }
 

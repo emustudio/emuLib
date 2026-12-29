@@ -89,6 +89,20 @@ public final class PluginSetting {
             return javaType;
         }
 
+        private boolean hasEmptyValue() {
+            switch (this) {
+                case STRING:
+                case INTEGER:
+                case FLOAT:
+                case BOOLEAN:
+                case FILE:
+                case DIRECTORY:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         private Object convert(Object value) {
             if (javaType.isInstance(value)) {
                 return value;
@@ -149,20 +163,25 @@ public final class PluginSetting {
 
     private final String name;
     private final String label;
+    private final String description;
     private final Type type;
     private final Type itemType;
     private final List<String> extensions;
     private final List<Object> choices;
+    private final List<String> itemLabels;
     private final Object defaultValue;
 
     PluginSetting(DescriptorMap fields) {
-        fields.allowOnly("name", "label", "type", "itemType", "extensions", "choices", "default");
+        fields.allowOnly("name", "label", "description", "type", "itemType", "extensions", "choices", "itemLabels",
+                "default");
         this.name = fields.getText("name");
         this.label = fields.getText("label");
+        this.description = fields.getOptionalText("description").orElse(null);
         this.type = fields.getConstant("type", Type.class);
         this.itemType = readItemType(fields);
         this.extensions = readExtensions(fields);
         this.choices = readChoices(fields);
+        this.itemLabels = readItemLabels(fields);
         this.defaultValue = fields.get("default").map(value -> {
             try {
                 return convertValue(value);
@@ -212,6 +231,26 @@ public final class PluginSetting {
         return List.copyOf(choices);
     }
 
+    private List<String> readItemLabels(DescriptorMap fields) {
+        List<String> labels = new ArrayList<>();
+        for (Object label : fields.getList("itemLabels")) {
+            if (type != Type.LIST) {
+                throw fields.invalid("itemLabels", "is allowed only for type list, not " + type);
+            }
+            if (!itemType.hasEmptyValue()) {
+                throw fields.invalid("itemLabels", "is not allowed for items of type " + itemType);
+            }
+            if (!choices.isEmpty()) {
+                throw fields.invalid("itemLabels", "is not allowed together with choices");
+            }
+            if (!(label instanceof String) || ((String) label).isBlank()) {
+                throw fields.invalid("itemLabels", "must contain texts which are not blank, but has " + label);
+            }
+            labels.add((String) label);
+        }
+        return List.copyOf(labels);
+    }
+
     /**
      * Returns the key of the setting.
      *
@@ -228,6 +267,16 @@ public final class PluginSetting {
      */
     public String getLabel() {
         return label;
+    }
+
+    /**
+     * Returns an explanation of the setting for users, such as allowed values or when the setting is used. The Settings
+     * dialog shows it in a less visible color below the label.
+     *
+     * @return description, or empty if there is none
+     */
+    public Optional<String> getDescription() {
+        return Optional.ofNullable(description);
     }
 
     /**
@@ -264,6 +313,22 @@ public final class PluginSetting {
      */
     public List<Object> getChoices() {
         return choices;
+    }
+
+    /**
+     * Returns names of positions in the list, if each position has its own meaning, such as a disk drive. The item at index
+     * 0 belongs to the first label, and so on.
+     * <p>
+     * The Settings dialog then shows one row for each label, and the user sets or clears the rows; clearing one does not
+     * move the others. Cleared items at the end are not stored. A cleared item before a set one is stored as an empty text
+     * or path, {@code false} or {@code 0}, so the plugin must handle it as a missing item.
+     * <p>
+     * The labels do not limit the length of the list; {@link #convert(Object)} accepts a longer one.
+     *
+     * @return labels; empty if the user adds and removes items freely, or the setting is not a list
+     */
+    public List<String> getItemLabels() {
+        return itemLabels;
     }
 
     /**
