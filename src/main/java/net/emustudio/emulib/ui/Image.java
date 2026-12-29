@@ -3,6 +3,7 @@
 package net.emustudio.emulib.ui;
 
 import java.net.URL;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -91,5 +92,18 @@ public interface Image extends Widget<Image> {
      */
     default Image releaseKeys() {
         throw new UnsupportedOperationException("The application does not support keys of a picture");
+    }
+
+    /**
+     * Shows which keys are pressed by something else than the mouse, e.g. by the keyboard of the user. All other keys look
+     * released, unless the user presses them in the picture. It does not call their callbacks.
+     *
+     * @param names names of all pressed keys; empty if there is none
+     * @return this
+     * @throws IllegalArgumentException      if the picture does not have a key with such name
+     * @throws UnsupportedOperationException if the application is older than this method
+     */
+    default Image pressedKeys(Set<String> names) {
+        throw new UnsupportedOperationException("The application does not support pressed keys of a picture");
     }
 }
