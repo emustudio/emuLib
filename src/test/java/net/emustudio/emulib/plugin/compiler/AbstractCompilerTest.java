@@ -76,6 +76,18 @@ public class AbstractCompilerTest {
     }
 
     @Test
+    public void testCompilationSearchesGivenFolders() {
+        Path library = Path.of("stdlib").toAbsolutePath();
+        List<List<Path>> folders = new ArrayList<>();
+        compiler.compilation = (source, output) -> folders.add(compiler.getIncludeResolver().getSearchFolders());
+
+        compiler.compile(SOURCE, OUTPUT, List.of(library));
+        compiler.compile(SOURCE, OUTPUT);
+
+        assertEquals(List.of(List.of(library), List.of()), folders);
+    }
+
+    @Test
     public void testProgramAndAnnotationsAreVisibleInOnFinish() {
         compiler.compilation = this::compileSuccessfully;
         compiler.addCompilerListener(new RecordingListener() {
