@@ -66,11 +66,11 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
     protected abstract void compileInternal(Path source, Path output) throws IOException;
 
     @Override
-    public final synchronized boolean compile(Path source, Path output) {
+    public final synchronized boolean compile(Path source, Path output, List<Path> searchFolders) {
         if (compilation != null) {
             throw new IllegalStateException("A listener must not start another compilation");
         }
-        Compilation current = new Compilation();
+        Compilation current = new Compilation(new IncludeResolver(searchFolders));
         compilation = current;
         try {
             notifyListeners(CompilerListener::onStart);
@@ -136,6 +136,16 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
      */
     protected final boolean hasErrors() {
         return getCompilation().failed;
+    }
+
+    /**
+     * Returns the finder of included files of the current compilation. It searches the folders given to
+     * {@link #compile(Path, Path, List)}.
+     *
+     * @return finder of included files
+     */
+    protected final IncludeResolver getIncludeResolver() {
+        return getCompilation().includes;
     }
 
     /**
@@ -258,6 +268,11 @@ public abstract class AbstractCompiler extends AbstractPlugin implements Compile
         private final List<Consumer<Annotations>> annotations = new ArrayList<>();
         private final List<Runnable> publications = new ArrayList<>();
         private final Set<DefaultCompilerContext<?>> contexts = new HashSet<>();
+        private final IncludeResolver includes;
         private boolean failed;
+
+        private Compilation(IncludeResolver includes) {
+            this.includes = includes;
+        }
     }
 }

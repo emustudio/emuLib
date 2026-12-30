@@ -169,7 +169,7 @@ loader -> context : addProgramLoader("memory", loader)
 note right of loader : in initialize()
 
 user -> app : Compile
-app -> compiler : compile(source, output)
+app -> compiler : compile(source, output, searchFolders)
 compiler -> app : onStart(), onMessage(…)
 compiler -> app : annotations: labels, source lines
 compiler -> context : compiled program
@@ -187,6 +187,8 @@ app -> loader : load(program)
   address with `MachineControl.setProgramStart`.
 * Annotations of the previous compilation are replaced. If the compilation fails, they are removed.
 * Lines of source code begin with 1, columns begin with 0, as in ANTLR.
+* A relative path in an include directive is searched in the folder of the file with the directive, and then in the
+  search folders in their order. Compilers find the files with `IncludeResolver`; the editor of emuStudio uses it too.
 
 == Annotations and breakpoints
 
